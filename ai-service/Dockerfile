@@ -20,13 +20,17 @@ RUN apt-get update && apt-get install -y \
 RUN mkdir -p /models
 
 COPY requirements.txt .
+# The upstream CUDA 12 build of ORT 1.18.0 uses cuDNN 8.
 RUN --mount=type=cache,id=aiphoto-ai-pip,target=/root/.cache/pip,sharing=locked \
+    pip download --index-url https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/onnxruntime-cuda-12/pypi/simple/ \
+    --only-binary=:all: --no-deps --dest /tmp/ort-wheel onnxruntime-gpu==1.18.0 && \
     pip install -i https://mirrors.aliyun.com/pypi/simple/ \
-    --trusted-host mirrors.aliyun.com -r requirements.txt
+    --trusted-host mirrors.aliyun.com -r requirements.txt /tmp/ort-wheel/*.whl && \
+    rm -f /tmp/ort-wheel/*.whl
 
 # Keep release metadata after the expensive dependency layer. Changing only the
 # application version must not invalidate downloaded and installed Python packages.
-ARG APP_VERSION=0.26.59
+ARG APP_VERSION=0.26.60
 ENV APP_VERSION=${APP_VERSION}
 LABEL com.aiphoto.managed="true" \
       com.aiphoto.storage-migration="true" \

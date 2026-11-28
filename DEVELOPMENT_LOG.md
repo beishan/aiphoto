@@ -1,3 +1,8 @@
+## 0.26.60 - 2026-11-29
+
+- AI 镜像从 ONNX Runtime 官方 CUDA 12 源安装兼容 cuDNN 8 的 1.18.0 构建，修复 InsightFace GPU 加载缺少 libcublasLt.so.11 的问题。
+- 验证：确认官方源提供 Linux x86_64 目标 wheel，Git 差异检查通过。镜像构建和 GPU 推理待 NAS 验证。
+
 ## 0.26.59 - 2026-11-28
 
 - Jenkins 发版成功后将本次 ENABLE_GPU 选项保存为下次的默认值，支持记住勾选和取消勾选。
