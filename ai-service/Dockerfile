@@ -45,11 +45,17 @@ RUN --mount=type=cache,id=aiphoto-ai-pip,target=/root/.cache/pip,sharing=locked 
 
 COPY --from=llama-builder /usr/local/bin/llama-mtmd-cpu /usr/local/bin/llama-mtmd-cuda /usr/local/bin/
 COPY --from=llama-builder /src/LICENSE /usr/share/doc/llama.cpp/LICENSE
-RUN llama-mtmd-cpu --help >/dev/null
+COPY --from=llama-builder /usr/local/cuda/targets/x86_64-linux/lib/libcudart.so.12* /usr/local/lib/
+COPY --from=llama-builder /usr/local/cuda/targets/x86_64-linux/lib/libcublas.so.12* /usr/local/lib/
+COPY --from=llama-builder /usr/local/cuda/targets/x86_64-linux/lib/libcublasLt.so.12* /usr/local/lib/
+RUN ldconfig && llama-mtmd-cpu --help >/dev/null && \
+    ldd /usr/local/bin/llama-mtmd-cuda > /tmp/llama-cuda-ldd && \
+    cat /tmp/llama-cuda-ldd && ! grep -q 'not found' /tmp/llama-cuda-ldd && \
+    rm /tmp/llama-cuda-ldd
 
 # Keep release metadata after the expensive dependency layer. Changing only the
 # application version must not invalidate downloaded and installed Python packages.
-ARG APP_VERSION=0.26.76
+ARG APP_VERSION=0.26.77
 ENV APP_VERSION=${APP_VERSION}
 LABEL com.aiphoto.managed="true" \
       com.aiphoto.storage-migration="true" \
