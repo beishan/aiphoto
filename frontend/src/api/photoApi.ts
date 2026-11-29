@@ -16,7 +16,7 @@ export type CaptionSampleInput = Pick<CaptionSample, 'instruction' | 'originalAn
 
 export const photoApi = {
   testCaption(id: number, model: string, prompt: string) {
-    return http.post<{ caption: string }>(`/photos/${id}/caption-test`, { model, prompt }, { timeout: 300000 })
+    return http.post<{ caption: string }>(`/photos/${id}/caption-test`, { model, prompt }, { timeout: 660000 })
   },
   captionSamples(id: number) {
     return http.get<CaptionSample[]>(`/photos/${id}/caption-samples`)
@@ -29,7 +29,7 @@ export const photoApi = {
     return http.delete(`/photos/${photoId}/caption-samples/${sampleId}`)
   },
   chat(id: number, messages: { role: 'user' | 'assistant'; content: string }[], model: string) {
-    return http.post<{ reply: string }>(`/photos/${id}/ai-chat`, { messages, model }, { timeout: 300000 })
+    return http.post<{ reply: string }>(`/photos/${id}/ai-chat`, { messages, model }, { timeout: 660000 })
   },
   saveDetailedCaption(id: number, text: string, model?: string) {
     return http.put<void>(`/photos/${id}/detailed-caption`, { text, model })

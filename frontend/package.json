@@ -1,6 +1,6 @@
 {
   "name": "aiphoto-frontend",
-  "version": "0.26.101",
+  "version": "0.26.102",
   "private": true,
   "type": "module",
   "scripts": {

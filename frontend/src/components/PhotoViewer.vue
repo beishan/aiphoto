@@ -163,7 +163,7 @@ function initializeChatSession() {
     gemma_caption: previewGemmaCaption.value,
   }
   const caption = captions[chatModel.value]
-  chatMessages.value = caption ? [{ role: 'assistant', content: caption.slice(0, 400) }] : []
+  chatMessages.value = caption ? [{ role: 'assistant', content: caption }] : []
 }
 
 async function sendAiChat() {
@@ -172,7 +172,7 @@ async function sendAiChat() {
   if (!id || !content || chatBusy.value) return
   const model = chatModel.value
   const existing = [...chatMessages.value]
-  const history = [...chatMessages.value.slice(-4).map(item => ({ ...item, content: item.content.slice(0, 400) })), { role: 'user' as const, content }]
+  const history = [...chatMessages.value.slice(-4).map(item => ({ ...item, content: item.content.slice(0, 1000) })), { role: 'user' as const, content }]
   chatMessages.value = [...existing, { role: 'user', content }]
   chatInput.value = ''
   chatBusy.value = true
@@ -687,7 +687,7 @@ onUnmounted(() => {
           <el-select v-model="chatModel" :loading="chatModelsLoading" :disabled="chatBusy || chatSaving || !chatModels.length" aria-label="对话模型" placeholder="请选择模型" @change="initializeChatSession">
             <el-option v-for="model in chatModels" :key="model.name" :label="chatModelLabels[model.name as ChatModel]" :value="model.name" />
           </el-select>
-          <p class="chat-intro">每个模型保留独立对话，回答时参考照片和最近 4 条消息。切换照片后重新开始。</p>
+          <p class="chat-intro">每个模型保留独立对话，回答时参考照片和最近 4 条消息（每条最多 1000 字）。切换照片后重新开始。</p>
           <p v-if="!chatModelsLoading && !chatModels.length" class="chat-empty">请先在模型管理中启用 Qwen 或 Gemma 视觉模型。</p>
           <div class="chat-history" aria-live="polite">
             <p v-if="!chatMessages.length" class="chat-empty">可以询问照片里的衣着、姿势或场景细节。</p>

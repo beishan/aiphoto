@@ -33,14 +33,14 @@ class QwenCaptionModel:
             "llama-mtmd-cuda" if use_gpu else "llama-mtmd-cpu",
             "-m", str(Path(path) / weights), "--mmproj", str(Path(path) / projector),
             "-ngl", "20" if use_gpu else "0", "--no-mmproj-offload",
-            "-c", "2048", "-b", "256", "-t", "4", "--temp", "0.1",
+            "-c", "4096", "-b", "256", "-t", "4", "--temp", "0.1",
         ]
         self._run(Image.new("RGB", (224, 224), "white"), 1)
 
     def describe(self, data: bytes, filename: str, prompt: str | None = None) -> str:
         image = decode_media(data, filename)
         image.thumbnail((896, 896))
-        caption = self._run(image, 384, prompt)
+        caption = self._run(image, 1024, prompt)
         if not caption:
             raise RuntimeError("Qwen 未返回详细描述")
         return caption
@@ -52,7 +52,7 @@ class QwenCaptionModel:
             try:
                 result = subprocess.run(
                     [*self.command, "--image", str(picture), "-p", prompt or PROMPT, "-n", str(max_tokens)],
-                    capture_output=True, timeout=240, check=False,
+                    capture_output=True, timeout=600, check=False,
                 )
             except subprocess.TimeoutExpired as exc:
                 raise RuntimeError("Qwen 详细描述推理超时") from exc
