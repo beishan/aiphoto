@@ -54,6 +54,17 @@ function goToCategory(category: Category) {
   router.push(`/categories/${category.id}`)
 }
 
+async function openTraining(category: Category) {
+  pickedCategory.value = category
+  selectedPhotoIds.value = []
+  showPhotoPicker.value = true
+  try {
+    await loadPickerPhotos()
+  } catch {
+    message.error('加载样例照片失败')
+  }
+}
+
 async function handleCreate() {
   if (!newCategoryName.value.trim()) {
     message.warning('请输入分类名称')
@@ -195,6 +206,7 @@ async function handleReclassify() {
         <div class="category-info">
           <span class="category-name">{{ category.name }}</span>
           <span class="category-count">{{ category.photoCount }} 张</span>
+          <el-button v-if="!category.isSystem" link type="primary" @click.stop="openTraining(category)">选择样例训练</el-button>
         </div>
         <el-button
           v-if="!category.isSystem"

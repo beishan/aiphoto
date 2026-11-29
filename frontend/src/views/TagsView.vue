@@ -74,6 +74,7 @@ function openViewer(photos: Photo[], index: number) {
 
     <!-- Search & controls -->
     <div class="controls-bar">
+      <el-button @click="router.push('/categories')">照片分类</el-button>
       <div class="search-box">
         <el-input
           v-model="searchQuery"
