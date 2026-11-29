@@ -38,6 +38,17 @@ const newAlbumName = ref('')
 const showCreateAlbum = ref(false)
 
 const currentPhoto = computed(() => props.photos[currentIndex.value])
+const indexingPhoto = ref(false)
+async function indexCurrentPhoto() {
+  if (!currentPhoto.value || indexingPhoto.value) return
+  indexingPhoto.value = true
+  try {
+    const { data } = await photoApi.indexSelected([currentPhoto.value.id])
+    ElMessage.success(`已提交 AI 索引任务 #${data.taskId}，可在设置的任务与日志中查看`)
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.message || '提交 AI 索引失败')
+  } finally { indexingPhoto.value = false }
+}
 
 const isVideo = computed(() => {
   return currentPhoto.value?.mediaType === 'VIDEO'
@@ -309,6 +320,7 @@ onUnmounted(() => {
               </svg>
               <span class="toolbar-label">{{ currentPhoto?.favorite ? '已收藏' : '收藏' }}</span>
             </el-button>
+            <el-button class="ep-control toolbar-btn" :loading="indexingPhoto" @click="indexCurrentPhoto" title="补建 AI 索引" aria-label="补建 AI 索引">AI</el-button>
             <el-button class="ep-control toolbar-btn" @click="openAlbumPicker" title="添加到相册" aria-label="添加到相册">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="22" height="22">
                 <path d="M12 5v14M5 12h14" />

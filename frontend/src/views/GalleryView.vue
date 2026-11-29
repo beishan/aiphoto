@@ -23,6 +23,18 @@ const loadingMore = ref(false)
 // Selection mode
 const selectMode = ref(false)
 const selectedIds = ref<Set<number>>(new Set())
+const indexingSelected = ref(false)
+
+async function indexSelectedPhotos() {
+  if (!selectedIds.value.size || indexingSelected.value) return
+  indexingSelected.value = true
+  try {
+    const { data } = await photoApi.indexSelected([...selectedIds.value])
+    message.success(`已提交 AI 索引任务 #${data.taskId}，共 ${data.count} 张，可在设置的任务与日志中查看`)
+  } catch (error: any) {
+    message.error(error?.response?.data?.message || '提交 AI 索引失败')
+  } finally { indexingSelected.value = false }
+}
 
 // Larger row heights show fewer, larger photos while preserving their aspect ratios.
 const zoomLevel = ref(2)
@@ -375,6 +387,7 @@ async function handleToggleFavorite(photoId: number) {
           </svg>
         </el-button>
         <span class="toolbar-title">已选择 {{ selectedIds.size }} 项</span>
+        <el-button :loading="indexingSelected" :disabled="!selectedIds.size" @click="indexSelectedPhotos">AI 索引</el-button>
         <div class="toolbar-actions">
           <el-button class="toolbar-btn text-btn" text @click="selectAll">全选</el-button>
           <el-button class="toolbar-btn text-btn" text @click="deselectAll">取消全选</el-button>

@@ -290,4 +290,28 @@ public class PhotoController {
 
         return ResponseEntity.ok(Map.of("taskId", aiTask.getId(), "count", plan.total()));
     }
+
+    @PostMapping("/index-selected")
+    public ResponseEntity<Map<String, Object>> indexSelected(
+            @RequestBody IndexSelectedRequest request, Authentication authentication) {
+        if (request.ids() == null || request.ids().isEmpty() || request.ids().size() > 1000
+                || request.ids().stream().anyMatch(id -> id == null || id <= 0)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "请选择 1 至 1000 张照片");
+        }
+        List<Long> ids = request.ids().stream().distinct().toList();
+        if (photoRepository.findAllById(ids).size() != ids.size()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "部分照片不存在或已删除");
+        }
+        Long userId = getUserId(authentication);
+        AiTask task = new AiTask();
+        task.setType(AiTask.TaskType.INDEX);
+        task.setPhotoIdsJson(ids.toString());
+        task = aiTaskRepository.save(task);
+        photoIndexingService.indexPhotos(task.getId(), ids, userId);
+        return ResponseEntity.ok(Map.of("taskId", task.getId(), "count", ids.size()));
+    }
+
+    public record IndexSelectedRequest(List<Long> ids) {}
 }

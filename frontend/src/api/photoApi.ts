@@ -3,6 +3,9 @@ import { normalizePage, type SpringPage } from './pageResponse'
 import type { Photo, PhotoDetail, PageResponse } from '@/types'
 
 export const photoApi = {
+  indexSelected(ids: number[]) {
+    return http.post<{ taskId: number; count: number }>('/photos/index-selected', { ids })
+  },
   indexMissing() {
     return http.post<{ taskId: number; count: number }>('/photos/index-all')
   },
