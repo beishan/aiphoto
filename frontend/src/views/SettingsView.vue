@@ -551,36 +551,44 @@ function recordConfiguredModel(model: ModelStatus) {
 
 
 const modelLoadErrors = ref<string[]>([])
+let modelLoadSequence = 0
 
 async function loadModels() {
+  const sequence = ++modelLoadSequence
   modelLoading.value = true
   modelLoadErrors.value = []
   try {
-    const [status, catalog, online, downloads] = await Promise.allSettled([
-      settingApi.getModels(),
-      settingApi.getModelCatalog(),
-      settingApi.getOnlineModels(),
-      settingApi.getAllDownloads(),
+    await Promise.allSettled([
+      settingApi.getModels().then(({ data }) => {
+        if (sequence !== modelLoadSequence) return
+        modelRoot.value = data.root
+        models.value = data.models
+        configuredModels.value = models.value.map(model => ({ ...model }))
+      }).catch(() => {
+        if (sequence === modelLoadSequence) modelLoadErrors.value.push('无法读取 AI 服务的本地模型状态，请检查 AI 服务是否正常运行。')
+      }),
+      settingApi.getModelCatalog().then(({ data }) => {
+        if (sequence === modelLoadSequence) modelCatalog.value = data
+      }).catch(() => {
+        if (sequence === modelLoadSequence) modelLoadErrors.value.push('无法读取模型类型目录。')
+      }),
+      settingApi.getOnlineModels().then(({ data }) => {
+        if (sequence === modelLoadSequence) onlineModels.value = data
+      }).catch(() => {
+        if (sequence === modelLoadSequence) modelLoadErrors.value.push('无法读取在线模型目录。')
+      }),
+      settingApi.getAllDownloads().then(({ data }) => {
+        if (sequence !== modelLoadSequence) return
+        downloadTasks.value = Object.values(data)
+        if (downloadTasks.value.some(task => ['DOWNLOADING', 'PENDING', 'INSTALLING'].includes(task.status))) {
+          startDownloadPolling()
+        }
+      }).catch(() => {
+        if (sequence === modelLoadSequence) modelLoadErrors.value.push('无法读取模型下载任务。')
+      }),
     ])
-    if (status.status === 'fulfilled') {
-      modelRoot.value = status.value.data.root
-      models.value = status.value.data.models
-      configuredModels.value = models.value.map(model => ({ ...model }))
-    } else {
-      modelLoadErrors.value.push('无法读取 AI 服务的本地模型状态，请检查 AI 服务是否正常运行。')
-    }
-    if (catalog.status === 'fulfilled') modelCatalog.value = catalog.value.data
-    else modelLoadErrors.value.push('无法读取模型类型目录。')
-    if (online.status === 'fulfilled') onlineModels.value = online.value.data
-    else modelLoadErrors.value.push('无法读取在线模型目录。')
-    if (downloads.status === 'fulfilled') {
-      downloadTasks.value = Object.values(downloads.value.data)
-      if (downloadTasks.value.some(task => ['DOWNLOADING', 'PENDING', 'INSTALLING'].includes(task.status))) {
-        startDownloadPolling()
-      }
-    } else modelLoadErrors.value.push('无法读取模型下载任务。')
   } finally {
-    modelLoading.value = false
+    if (sequence === modelLoadSequence) modelLoading.value = false
   }
 }
 

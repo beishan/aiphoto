@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import copy
 import json
 import logging
 import os
@@ -44,6 +45,7 @@ class ModelManager:
         self.load_order: list[str] = []
         self.config = self._load_config()
         self.loaded_root = self.root
+        self._status_snapshot = self._build_status()
 
     @property
     def root(self) -> Path:
@@ -213,7 +215,11 @@ class ModelManager:
         """Keep a model resident until inference ends, including concurrent reloads."""
         with self.lock:
             model = self.get(name)
-            yield model
+            self._status_snapshot = self._build_status()
+            try:
+                yield model
+            finally:
+                self._status_snapshot = self._build_status()
 
     def _make_room(self, requested_name: str) -> None:
         while sum(model is not None for model in self.models.values()) >= self.max_loaded_models:
@@ -261,8 +267,10 @@ class ModelManager:
                 else:
                     self.errors[name] = None
                     self.load_enabled()
+                self._status_snapshot = self._build_status()
                 return result
             self._save_config()
+            self._status_snapshot = self._build_status()
             return result
 
     def model_status(self, name: str) -> dict[str, Any]:
@@ -285,11 +293,19 @@ class ModelManager:
         }
 
     def status(self) -> dict[str, Any]:
-        with self.lock:
+        if not self.lock.acquire(blocking=False):
+            return copy.deepcopy(self._status_snapshot)
+        try:
             self._refresh_root()
-            return {
-                "root": str(self.root),
-                "offline": True,
-                "maxLoadedModels": self.max_loaded_models,
-                "models": [self.model_status(name) for name in MODEL_TYPES],
-            }
+            self._status_snapshot = self._build_status()
+            return copy.deepcopy(self._status_snapshot)
+        finally:
+            self.lock.release()
+
+    def _build_status(self) -> dict[str, Any]:
+        return {
+            "root": str(self.loaded_root),
+            "offline": True,
+            "maxLoadedModels": self.max_loaded_models,
+            "models": [self.model_status(name) for name in MODEL_TYPES],
+        }

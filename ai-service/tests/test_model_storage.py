@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import types
 import unittest
 from unittest.mock import Mock, patch
@@ -23,6 +24,40 @@ def model_doubles():
 
 
 class ModelStorageTest(unittest.TestCase):
+    def test_status_returns_during_long_inference(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            os.environ, {"AI_MODEL_ROOT": directory}
+        ), patch.dict(sys.modules, model_doubles()):
+            spec = importlib.util.spec_from_file_location(
+                "status_test_manager", Path(__file__).resolve().parents[1] / "model_manager.py"
+            )
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            manager = module.ModelManager()
+            manager.models["clip"] = object()
+            entered = threading.Event()
+            release = threading.Event()
+
+            def infer():
+                with manager.use("clip"):
+                    entered.set()
+                    release.wait(3)
+
+            worker = threading.Thread(target=infer)
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(1))
+                result = []
+                reader = threading.Thread(target=lambda: result.append(manager.status()))
+                reader.start()
+                reader.join(1)
+                self.assertFalse(reader.is_alive(), "status blocked behind inference")
+                clip = next(item for item in result[0]["models"] if item["name"] == "clip")
+                self.assertTrue(clip["loaded"])
+            finally:
+                release.set()
+                worker.join(3)
+
     def test_cpu_selection_persists_and_gpu_requires_cuda(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(
             os.environ, {"AI_MODEL_ROOT": directory}
