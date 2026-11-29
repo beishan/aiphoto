@@ -171,6 +171,21 @@ CREATE TABLE IF NOT EXISTS training_sets (
     trained_at TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS caption_training_samples (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    photo_id BIGINT NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+    instruction TEXT NOT NULL,
+    original_answer TEXT,
+    corrected_answer TEXT NOT NULL,
+    model_name VARCHAR(120),
+    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_caption_samples_user_photo
+    ON caption_training_samples(user_id, photo_id, created_at DESC);
+
 -- User settings table
 CREATE TABLE IF NOT EXISTS user_settings (
     id BIGSERIAL PRIMARY KEY,

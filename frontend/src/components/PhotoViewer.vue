@@ -5,7 +5,7 @@ import { useResizeObserver } from '@vueuse/core'
 import { clampPhotoOffset, photoWheelScale, zoomPhotoOffset } from '@/utils/photoTransform'
 import type { Photo, PhotoDetail, Album } from '@/types'
 import { usePhotoStore } from '@/stores/photoStore'
-import { photoApi } from '@/api/photoApi'
+import { photoApi, type CaptionSample, type CaptionSampleInput } from '@/api/photoApi'
 import { taskApi } from '@/api/taskApi'
 import { albumApi } from '@/api/albumApi'
 import { ElMessage, ElMessageBox, useZIndex } from 'element-plus'
@@ -47,6 +47,67 @@ const chatInput = ref('')
 const chatBusy = ref(false)
 const chatSaving = ref(false)
 const chatPhotoId = ref<number | null>(null)
+const sampleDialog = ref(false)
+const samplePhotoId = ref<number | null>(null)
+const samples = ref<CaptionSample[]>([])
+const sampleId = ref<number | null>(null)
+const sampleSaving = ref(false)
+const sampleLoading = ref(false)
+const sampleForm = ref<CaptionSampleInput>({ instruction: '', originalAnswer: '', correctedAnswer: '', modelName: 'Qwen2.5-VL', status: 'DRAFT' })
+
+async function openSampleEditor(answer: string, instruction = '') {
+  const id = currentPhoto.value?.id
+  if (!id) return
+  samplePhotoId.value = id
+  sampleId.value = null
+  sampleForm.value = { instruction, originalAnswer: answer, correctedAnswer: answer, modelName: 'Qwen2.5-VL', status: 'DRAFT' }
+  sampleDialog.value = true
+  sampleLoading.value = true
+  samples.value = []
+  try {
+    const { data } = await photoApi.captionSamples(id)
+    if (samplePhotoId.value === id && sampleDialog.value) samples.value = data
+  } catch {
+    ElMessage.error('加载训练样本失败')
+  } finally { sampleLoading.value = false }
+}
+
+function editSample(sample: CaptionSample) {
+  sampleId.value = sample.id
+  sampleForm.value = {
+    instruction: sample.instruction, originalAnswer: sample.originalAnswer,
+    correctedAnswer: sample.correctedAnswer, modelName: sample.modelName, status: sample.status,
+  }
+}
+
+async function saveSample() {
+  const id = samplePhotoId.value
+  if (!id || !sampleForm.value.instruction.trim() || !sampleForm.value.correctedAnswer.trim()) {
+    ElMessage.warning('请填写指令和最终描述')
+    return
+  }
+  sampleSaving.value = true
+  try {
+    await photoApi.saveCaptionSample(id, sampleId.value, sampleForm.value)
+    samples.value = (await photoApi.captionSamples(id)).data
+    ElMessage.success('训练样本已保存')
+    sampleId.value = null
+  } catch (error: any) {
+    ElMessage.error(error.response?.data?.message || '保存训练样本失败')
+  } finally { sampleSaving.value = false }
+}
+
+async function deleteSample(sample: CaptionSample) {
+  const id = samplePhotoId.value
+  if (!id) return
+  try { await ElMessageBox.confirm('删除该训练样本？', '删除样本', { type: 'warning' }) } catch { return }
+  try {
+    await photoApi.deleteCaptionSample(id, sample.id)
+    samples.value = samples.value.filter(item => item.id !== sample.id)
+    if (sampleId.value === sample.id) sampleId.value = null
+    ElMessage.success('样本已删除')
+  } catch { ElMessage.error('删除训练样本失败') }
+}
 
 function openAiChat() {
   const id = currentPhoto.value?.id
@@ -449,6 +510,7 @@ onUnmounted(() => {
             </el-button>
             <el-button class="ep-control toolbar-btn" :loading="indexingPhoto" @click="showAiPicker = true" title="选择 AI 检测项目" aria-label="选择 AI 检测项目">AI</el-button>
             <el-button class="ep-control toolbar-btn" @click="openAiChat" title="与 Qwen 讨论照片">AI 对话</el-button>
+            <el-button class="ep-control toolbar-btn" @click="openSampleEditor(previewDetailedCaption || '')">训练样本</el-button>
             <el-tag v-if="completedAiIndexes > 0" type="success" effect="dark" size="small">
               AI 索引完成 · {{ completedAiIndexes }} 项
             </el-tag>
@@ -569,6 +631,7 @@ onUnmounted(() => {
               <strong>{{ item.role === 'user' ? '你' : 'Qwen' }}</strong>
               <p>{{ item.content }}</p>
               <el-button v-if="item.role === 'assistant'" link type="primary" :loading="chatSaving" @click="saveChatCaption(item.content)">保存为详细描述</el-button>
+              <el-button v-if="item.role === 'assistant'" link type="primary" @click="openSampleEditor(item.content, chatMessages[index - 1]?.role === 'user' ? chatMessages[index - 1].content : '')">保存为训练样本</el-button>
             </article>
             <p v-if="chatBusy" class="chat-empty" role="status">Qwen 正在思考，请稍候…</p>
           </div>
@@ -578,6 +641,27 @@ onUnmounted(() => {
             <el-button :disabled="chatBusy" @click="chatMessages = []; chatInput = ''">清空对话</el-button>
             <el-button type="primary" :disabled="!chatInput.trim()" :loading="chatBusy" @click="sendAiChat">发送</el-button>
           </template>
+        </el-dialog>
+        <el-dialog append-to-body v-model="sampleDialog" title="照片描述训练样本" width="min(640px, 94vw)" class="mv-dialog">
+          <div class="sample-content">
+            <p class="chat-intro">样本按当前账号保存。填写原始指令和你认可的最终描述，确认后的样本可用于后续整理。</p>
+            <el-form label-position="top">
+              <el-form-item label="指令"><el-input v-model="sampleForm.instruction" type="textarea" :rows="2" maxlength="5000" placeholder="填写生成该回答时的指令" /></el-form-item>
+              <el-form-item label="模型原始回答"><el-input v-model="sampleForm.originalAnswer" type="textarea" :rows="3" maxlength="10000" /></el-form-item>
+              <el-form-item label="修正后的最终描述"><el-input v-model="sampleForm.correctedAnswer" type="textarea" :rows="4" maxlength="10000" /></el-form-item>
+              <el-form-item label="模型"><el-input v-model="sampleForm.modelName" maxlength="120" /></el-form-item>
+              <el-form-item label="样本状态"><el-select v-model="sampleForm.status"><el-option label="待确认" value="DRAFT" /><el-option label="已确认" value="CONFIRMED" /><el-option label="排除" value="EXCLUDED" /></el-select></el-form-item>
+            </el-form>
+            <el-button type="primary" :loading="sampleSaving" @click="saveSample">{{ sampleId ? '保存修改' : '保存样本' }}</el-button>
+            <section class="sample-list" v-loading="sampleLoading">
+              <h3>这张照片的样本（{{ samples.length }}）</h3>
+              <article v-for="sample in samples" :key="sample.id" class="sample-row">
+                <div><strong>{{ { DRAFT: '待确认', CONFIRMED: '已确认', EXCLUDED: '排除' }[sample.status] }}</strong><p>{{ sample.correctedAnswer }}</p></div>
+                <div><el-button link type="primary" @click="editSample(sample)">编辑</el-button><el-button link type="danger" @click="deleteSample(sample)">删除</el-button></div>
+              </article>
+              <p v-if="!sampleLoading && !samples.length" class="chat-intro">暂无样本</p>
+            </section>
+          </div>
         </el-dialog>
         <el-dialog append-to-body v-model="showAiPicker" title="选择 AI 检测项目" width="min(480px, 92vw)" class="mv-dialog">
           <p>选择要处理的项目。详细描述会重新生成，其他已有结果会保留。</p>
@@ -864,6 +948,13 @@ onUnmounted(() => {
 .chat-message strong { font-size: 12px; color: var(--text-secondary); }
 .chat-message p { margin: 5px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 .chat-empty { color: var(--text-secondary); font-size: 13px; }
+.sample-content { max-height: 70vh; overflow-y: auto; padding-right: 4px; }
+.sample-list { margin-top: 20px; border-top: 1px solid var(--separator); padding-top: 14px; }
+.sample-list h3 { font-size: 14px; margin: 0 0 12px; }
+.sample-row { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--separator); }
+.sample-row p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0 0; }
+.sample-row > div:first-child { min-width: 0; }
+.sample-row > div:last-child { display: flex; flex-shrink: 0; }
 
 .caption-bar {
   max-width: min(720px, 80vw);

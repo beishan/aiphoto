@@ -2,7 +2,29 @@ import http from './http'
 import { normalizePage, type SpringPage } from './pageResponse'
 import type { Photo, PhotoDetail, PageResponse } from '@/types'
 
+export interface CaptionSample {
+  id: number
+  photoId: number
+  instruction: string
+  originalAnswer: string | null
+  correctedAnswer: string
+  modelName: string | null
+  status: 'DRAFT' | 'CONFIRMED' | 'EXCLUDED'
+  createdAt: string
+}
+export type CaptionSampleInput = Pick<CaptionSample, 'instruction' | 'originalAnswer' | 'correctedAnswer' | 'modelName' | 'status'>
+
 export const photoApi = {
+  captionSamples(id: number) {
+    return http.get<CaptionSample[]>(`/photos/${id}/caption-samples`)
+  },
+  saveCaptionSample(photoId: number, sampleId: number | null, sample: CaptionSampleInput) {
+    const url = `/photos/${photoId}/caption-samples`
+    return sampleId == null ? http.post<CaptionSample>(url, sample) : http.put<CaptionSample>(`${url}/${sampleId}`, sample)
+  },
+  deleteCaptionSample(photoId: number, sampleId: number) {
+    return http.delete(`/photos/${photoId}/caption-samples/${sampleId}`)
+  },
   chat(id: number, messages: { role: 'user' | 'assistant'; content: string }[]) {
     return http.post<{ reply: string }>(`/photos/${id}/ai-chat`, { messages }, { timeout: 300000 })
   },
