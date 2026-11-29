@@ -770,7 +770,7 @@ const taskDetails = computed(() => {
 })
 const stageLabels: Record<string, string> = {
   storage: '读取照片', clip: '语义向量', clip_large: '增强语义向量', insightface: '人脸与人物',
-  yolo: '物体与分类', ocr: 'OCR 文字', blip_base: '基础描述', blip: '高级描述',
+  yolo: '物体与分类', ocr: 'OCR 文字', blip_base: '基础描述', blip: '高级描述', qwen_caption: '详细描述',
   translation_base: '基础描述翻译', translation: '高级描述翻译',
 }
 const stageStatusLabels: Record<string, string> = {
@@ -801,6 +801,7 @@ watch([resultPhotoId, taskResultVisible], async ([id, visible], _previous, onCle
 })
 const indexingSubmitting = ref(false)
 const advancedCaption = ref(false)
+const detailedCaption = ref(false)
 const indexingJob = ref<{ taskId: number; count: number } | null>(null)
 const indexingStatus = ref<AiTask | null>(null)
 const indexingChecked = ref(false)
@@ -825,7 +826,7 @@ async function indexMissingPhotos() {
   if (indexingSubmitting.value || indexingRunning.value) return
   indexingSubmitting.value = true
   try {
-    const { data } = await photoApi.indexMissing(advancedCaption.value)
+    const { data } = await photoApi.indexMissing(advancedCaption.value, detailedCaption.value)
     if (!indexingMounted) return
     indexingChecked.value = true
     indexingStatus.value = null
@@ -1347,6 +1348,7 @@ const systemStorageFolders = computed(() => [
             </div>
             <div class="ai-index-actions">
               <el-checkbox v-model="advancedCaption" :disabled="indexingRunning || indexingSubmitting" title="额外运行 BLIP-2">高级描述</el-checkbox>
+              <el-checkbox v-model="detailedCaption" :disabled="indexingRunning || indexingSubmitting" title="使用本地 Qwen2.5-VL">详细描述</el-checkbox>
               <el-button type="primary" :loading="indexingSubmitting" :disabled="indexingRunning" @click="indexMissingPhotos">
                 {{ indexingRunning ? '正在补建索引' : '补建 AI 索引' }}
               </el-button>
@@ -1453,6 +1455,7 @@ const systemStorageFolders = computed(() => [
                 <p>人脸：{{ taskPhoto.faceCount ?? '—' }} 张。人物：{{ taskPhoto.people.map(person => person.name || '未命名人物 #' + person.id).join('、') || '无已关联人物' }}</p>
                 <p style="overflow-wrap: anywhere">基础描述：{{ taskPhoto.baseCaptionZh || taskPhoto.baseCaption || '无' }}</p>
                 <p style="overflow-wrap: anywhere">高级描述：{{ taskPhoto.aiCaptionZh || taskPhoto.aiCaption || '无' }}</p>
+                <p v-if="taskPhoto.detailedCaption" style="white-space: pre-wrap; overflow-wrap: anywhere">详细描述：{{ taskPhoto.detailedCaption }}</p>
                 <p style="white-space: pre-wrap; overflow-wrap: anywhere">OCR 文字：{{ taskPhoto.ocrText || '无' }}</p>
               </div>
               <p v-else-if="taskPhotoError">无法读取照片的识别结果。</p>

@@ -38,7 +38,9 @@ const showCreateAlbum = ref(false)
 const currentPhoto = computed(() => props.photos[currentIndex.value])
 const previewCaption = ref<string | null>(null)
 const previewBaseCaption = ref<string | null>(null)
+const previewDetailedCaption = ref<string | null>(null)
 const advancedCaption = ref(false)
+const detailedCaption = ref(false)
 const completedAiIndexes = ref(0)
 const indexTasks = ref<Record<number, number>>({})
 const indexRefresh = ref(0)
@@ -65,6 +67,7 @@ watch([() => props.show, () => currentPhoto.value?.id, indexRefresh], async ([sh
   onCleanup(() => { active = false })
   previewCaption.value = show ? (currentPhoto.value?.aiCaptionZh || currentPhoto.value?.aiCaption) ?? null : null
   previewBaseCaption.value = show ? (currentPhoto.value?.baseCaptionZh || currentPhoto.value?.baseCaption) ?? null : null
+  previewDetailedCaption.value = show ? currentPhoto.value?.detailedCaption ?? null : null
   completedAiIndexes.value = 0
   if (!show || !id) return
   try {
@@ -72,6 +75,7 @@ watch([() => props.show, () => currentPhoto.value?.id, indexRefresh], async ([sh
     if (active) {
       previewCaption.value = data.aiCaptionZh || data.aiCaption
       previewBaseCaption.value = data.baseCaptionZh || data.baseCaption || null
+      previewDetailedCaption.value = data.detailedCaption ?? null
       completedAiIndexes.value = data.completedAiIndexes ?? 0
     }
   } catch { /* Keep the caption already present in the photo list. */ }
@@ -102,7 +106,7 @@ async function indexCurrentPhoto() {
   if (!id || indexingPhoto.value) return
   indexingPhoto.value = true
   try {
-    const { data } = await photoApi.indexSelected([id], advancedCaption.value)
+    const { data } = await photoApi.indexSelected([id], advancedCaption.value, detailedCaption.value)
     indexTasks.value[id] = data.taskId
     ElMessage.success(`已提交 AI 索引任务 #${data.taskId}，可在设置的任务与日志中查看`)
   } catch (error: any) {
@@ -379,6 +383,7 @@ onUnmounted(() => {
               <span class="toolbar-label">{{ currentPhoto?.favorite ? '已收藏' : '收藏' }}</span>
             </el-button>
             <el-checkbox v-model="advancedCaption" class="advanced-caption-toggle" :disabled="indexingPhoto" title="额外运行 BLIP-2">高级描述</el-checkbox>
+            <el-checkbox v-model="detailedCaption" class="advanced-caption-toggle" :disabled="indexingPhoto" title="使用本地 Qwen2.5-VL">详细描述</el-checkbox>
             <el-button class="ep-control toolbar-btn" :loading="indexingPhoto" @click="indexCurrentPhoto" title="补建 AI 索引" aria-label="补建 AI 索引">AI</el-button>
             <el-tag v-if="completedAiIndexes > 0" type="success" effect="dark" size="small">
               AI 索引完成 · {{ completedAiIndexes }} 项
@@ -470,6 +475,7 @@ onUnmounted(() => {
               <section class="info-section">
                 <h3>AI 识别</h3>
                 <dl>
+                  <div v-if="photoDetails?.detailedCaption || previewDetailedCaption" class="info-text"><dt>详细描述</dt><dd>{{ photoDetails?.detailedCaption || previewDetailedCaption }}</dd></div>
                   <div v-if="photoDetails?.baseCaption || previewBaseCaption" class="info-text"><dt>基础描述</dt><dd>{{ photoDetails?.baseCaptionZh || previewBaseCaption || photoDetails?.baseCaption }}</dd></div>
                   <div v-if="photoDetails?.baseCaptionZh && photoDetails.baseCaption" class="info-text"><dt>基础描述英文原文</dt><dd>{{ photoDetails.baseCaption }}</dd></div>
                   <div v-if="photoDetails?.aiCaption || previewCaption" class="info-text"><dt>高级描述</dt><dd>{{ photoDetails?.aiCaptionZh || previewCaption || photoDetails?.aiCaption }}</dd></div>
@@ -480,7 +486,7 @@ onUnmounted(() => {
                 </dl>
                 <p v-if="detailStatus === 'loading'" role="status">正在读取照片详情…</p>
                 <p v-else-if="detailStatus === 'failed'" role="status">无法读取完整照片详情。</p>
-                <p v-else-if="!previewBaseCaption && !photoDetails?.baseCaption && !photoDetails?.aiCaption && !previewCaption && !photoDetails?.ocrText && !currentPhoto.ocrText && !photoDetails?.tags.length && !photoDetails?.people.length">暂无识别信息。</p>
+                <p v-else-if="!previewDetailedCaption && !photoDetails?.detailedCaption && !previewBaseCaption && !photoDetails?.baseCaption && !photoDetails?.aiCaption && !previewCaption && !photoDetails?.ocrText && !currentPhoto.ocrText && !photoDetails?.tags.length && !photoDetails?.people.length">暂无识别信息。</p>
               </section>
               <section v-if="currentPhoto.note" class="info-section">
                 <h3>备注</h3>

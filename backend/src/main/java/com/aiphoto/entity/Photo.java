@@ -54,6 +54,9 @@ public class Photo {
     private String baseCaptionZh;
 
     @Column(columnDefinition = "TEXT")
+    private String detailedCaption;
+
+    @Column(columnDefinition = "TEXT")
     private String ocrText;
 
     /**

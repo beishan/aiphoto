@@ -35,6 +35,7 @@ public class AiServiceClient {
     @Data
     public static class ModelOverview {
         private List<ModelState> models;
+        private boolean detailedCaptionAvailable;
 
         public boolean enabled(String name) {
             return models.stream().anyMatch(model -> name.equals(model.getName()) && model.isEnabled());
@@ -95,6 +96,10 @@ public class AiServiceClient {
     /**
      * Generate caption using BLIP-2.
      */
+    public CaptionResponse detailedCaption(byte[] data, String filename) {
+        return postImage("/ai/caption-detailed", data, filename, CaptionResponse.class);
+    }
+
     public CaptionResponse baseCaption(byte[] imageData, String filename) {
         return postImage("/ai/caption-base", imageData, filename, CaptionResponse.class);
     }

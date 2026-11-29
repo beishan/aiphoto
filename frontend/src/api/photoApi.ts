@@ -3,11 +3,11 @@ import { normalizePage, type SpringPage } from './pageResponse'
 import type { Photo, PhotoDetail, PageResponse } from '@/types'
 
 export const photoApi = {
-  indexSelected(ids: number[], advancedCaption = false) {
-    return http.post<{ taskId: number; count: number }>('/photos/index-selected', { ids, advancedCaption })
+  indexSelected(ids: number[], advancedCaption = false, detailedCaption = false) {
+    return http.post<{ taskId: number; count: number }>('/photos/index-selected', { ids, advancedCaption, detailedCaption })
   },
-  indexMissing(advancedCaption = false) {
-    return http.post<{ taskId: number; count: number }>('/photos/index-all', undefined, { params: { advancedCaption } })
+  indexMissing(advancedCaption = false, detailedCaption = false) {
+    return http.post<{ taskId: number; count: number }>('/photos/index-all', undefined, { params: { advancedCaption, detailedCaption } })
   },
 
   browse(beforeId?: number, size = 40) {

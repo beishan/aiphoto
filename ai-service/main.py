@@ -8,6 +8,7 @@ from fastapi import FastAPI, File, UploadFile, HTTPException
 from pydantic import BaseModel, Field
 
 from model_manager import ModelManager
+from models.qwen_caption import describe
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -31,7 +32,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="aiphoto AI Service",
     description="AI inference service for Chinese-CLIP, InsightFace, YOLOv8, and BLIP-2",
-    version=os.getenv("APP_VERSION", "0.26.71"),
+    version=os.getenv("APP_VERSION", "0.26.72"),
     lifespan=lifespan,
 )
 
@@ -107,7 +108,7 @@ def health_check():
 @app.get("/models")
 def model_status():
     """Return local model repository configuration and load status."""
-    return model_manager.status()
+    return {**model_manager.status(), "detailedCaptionAvailable": bool(os.getenv("QWEN_OLLAMA_URL", "").strip())}
 
 
 @app.put("/models/{model_name}")
@@ -179,6 +180,19 @@ def classify(file: UploadFile = File(...)):
 def recognize_text(file: UploadFile = File(...)):
     data = file.file.read()
     return {"text": infer("ocr", lambda model: model.recognize(data, file.filename or ""))}
+
+
+@app.post("/ai/caption-detailed", response_model=CaptionResponse)
+def caption_detailed(file: UploadFile = File(...)):
+    url = os.getenv("QWEN_OLLAMA_URL", "").strip()
+    if not url:
+        raise HTTPException(status_code=503, detail="请先配置 QWEN_OLLAMA_URL")
+    try:
+        return CaptionResponse(caption=describe(url, file.file.read(), file.filename or ""))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(status_code=503, detail=f"本地 Ollama 请求失败：{exc}") from exc
 
 
 @app.post("/ai/caption-base", response_model=CaptionResponse)

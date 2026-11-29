@@ -275,8 +275,9 @@ public class PhotoController {
 
     @PostMapping("/index-all")
     public ResponseEntity<Map<String, Object>> indexAllPhotos(Authentication authentication,
-            @RequestParam(defaultValue = "false") boolean advancedCaption) {
-        var plan = photoIndexingService.planPendingPhotos(advancedCaption);
+            @RequestParam(defaultValue = "false") boolean advancedCaption,
+            @RequestParam(defaultValue = "false") boolean detailedCaption) {
+        var plan = photoIndexingService.planPendingPhotos(advancedCaption, detailedCaption);
         if (plan.total() == 0) {
             return ResponseEntity.ok(Map.of("taskId", 0, "count", 0, "message", "No photos to index"));
         }
@@ -310,9 +311,9 @@ public class PhotoController {
         task.setType(AiTask.TaskType.INDEX);
         task.setPhotoIdsJson(ids.toString());
         task = aiTaskRepository.save(task);
-        photoIndexingService.indexPhotos(task.getId(), ids, userId, request.advancedCaption());
+        photoIndexingService.indexPhotos(task.getId(), ids, userId, request.advancedCaption(), request.detailedCaption());
         return ResponseEntity.ok(Map.of("taskId", task.getId(), "count", ids.size()));
     }
 
-    public record IndexSelectedRequest(List<Long> ids, boolean advancedCaption) {}
+    public record IndexSelectedRequest(List<Long> ids, boolean advancedCaption, boolean detailedCaption) {}
 }

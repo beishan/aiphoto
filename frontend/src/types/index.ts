@@ -10,6 +10,7 @@ export interface Photo {
   aiCaptionZh?: string | null
   baseCaption?: string | null
   baseCaptionZh?: string | null
+  detailedCaption?: string | null
   ocrText?: string | null
   completedAiIndexes?: number | null
   width: number | null
