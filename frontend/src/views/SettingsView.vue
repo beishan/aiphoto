@@ -404,6 +404,7 @@ let downloadRevision = 0
 
 const modelLabels: Record<ModelName, string> = {
   clip: 'Chinese-CLIP 语义模型',
+  clip_large: 'Chinese-CLIP ViT-L/14',
   insightface: 'InsightFace 人脸模型',
   yolo: 'YOLO 目标检测模型',
   blip: 'BLIP-2 高级图片描述',
@@ -768,7 +769,7 @@ const taskDetails = computed(() => {
   catch { return {} }
 })
 const stageLabels: Record<string, string> = {
-  storage: '读取照片', clip: '语义向量', insightface: '人脸与人物',
+  storage: '读取照片', clip: '语义向量', clip_large: '增强语义向量', insightface: '人脸与人物',
   yolo: '物体与分类', ocr: 'OCR 文字', blip_base: '基础描述', blip: '高级描述',
   translation_base: '基础描述翻译', translation: '高级描述翻译',
 }

@@ -23,7 +23,7 @@ from models.yolo_model import YOLOModel
 
 logger = logging.getLogger(__name__)
 
-MODEL_TYPES = ("clip", "insightface", "yolo", "blip", "ocr", "translation", "blip_base")
+MODEL_TYPES = ("clip", "insightface", "yolo", "blip", "ocr", "translation", "blip_base", "clip_large")
 
 
 class ModelManager:
@@ -82,6 +82,7 @@ class ModelManager:
 
     def _defaults(self) -> dict[str, dict[str, Any]]:
         return {
+            "clip_large": {"enabled": False, "path": "chinese-clip/clip_cn_vit-l-14.pt"},
             "clip": {"enabled": True, "path": "chinese-clip/clip_cn_vit-b-16.pt"},
             "insightface": {"enabled": True, "path": "insightface/models/buffalo_l"},
             "yolo": {"enabled": True, "path": "ultralytics/yolov8n.pt"},
@@ -154,6 +155,8 @@ class ModelManager:
                 self._make_room(name)
                 if name == "clip":
                     self.models[name] = CLIPModel(str(path), device=device)
+                elif name == "clip_large":
+                    self.models[name] = CLIPModel(str(path), device=device, variant="ViT-L-14")
                 elif name == "insightface":
                     model = InsightFaceModel(str(path), device=device)
                     if preference == "gpu" and any(

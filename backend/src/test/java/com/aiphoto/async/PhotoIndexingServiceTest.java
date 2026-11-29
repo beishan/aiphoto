@@ -183,19 +183,19 @@ class PhotoIndexingServiceTest {
         var task = new AiTask(); task.setId(7L); task.setType(AiTask.TaskType.INDEX);
         when(tasks.findById(7L)).thenReturn(Optional.of(task));
         var first = java.util.stream.LongStream.rangeClosed(1, 100).boxed().toList();
-        when(photos.pendingIndexIds(eq(0L), eq(101L), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(first);
-        when(photos.pendingIndexIds(eq(100L), eq(101L), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(List.of(101L));
-        when(photos.pendingIndexIds(eq(101L), eq(101L), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(List.of());
+        when(photos.pendingIndexIds(eq(0L), eq(101L), eq(false), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(first);
+        when(photos.pendingIndexIds(eq(100L), eq(101L), eq(false), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(List.of(101L));
+        when(photos.pendingIndexIds(eq(101L), eq(101L), eq(false), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(List.of());
         var mapper = new ObjectMapper();
         var service = new PhotoIndexingService(client, photos, tasks, mock(ProgressWebSocketHandler.class),
                 mock(LocalStorageService.class), mock(SettingService.class), mock(IndexResultService.class), mapper);
-        service.indexPendingPhotos(7L, new PhotoIndexingService.IndexPlan(101, 101, true, false, false, false, false, false, false), 1L);
+        service.indexPendingPhotos(7L, new PhotoIndexingService.IndexPlan(101, 101, false, true, false, false, false, false, false, false), 1L);
         var result = mapper.readTree(task.getResultJson());
         assertThat(result.get("failed").asInt()).isEqualTo(101);
         assertThat(result.get("failures").size()).isEqualTo(100);
         assertThat(result.get("failuresTruncated").asBoolean()).isTrue();
         assertThat(task.getProgress()).isEqualTo(100);
-        verify(photos, times(3)).pendingIndexIds(anyLong(), eq(101L), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false),
+        verify(photos, times(3)).pendingIndexIds(anyLong(), eq(101L), eq(false), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false),
                 argThat(page -> page.getPageSize() == 100 && page.getOffset() == 0));
     }
 

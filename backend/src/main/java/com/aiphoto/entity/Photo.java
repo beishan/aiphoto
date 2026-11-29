@@ -64,6 +64,10 @@ public class Photo {
     @Column(columnDefinition = "vector(512)")
     private float[] embedding;
 
+    @Type(PgVectorType.class)
+    @Column(columnDefinition = "vector(768)")
+    private float[] largeEmbedding;
+
     @Column(nullable = false)
     private boolean facesIndexed;
 

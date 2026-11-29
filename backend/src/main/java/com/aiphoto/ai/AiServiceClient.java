@@ -53,6 +53,10 @@ public class AiServiceClient {
     /**
      * Generate CLIP embedding for an image.
      */
+    public EmbeddingResponse embedLarge(byte[] imageData, String filename) {
+        return postImage("/ai/embed-large", imageData, filename, EmbeddingResponse.class);
+    }
+
     public EmbeddingResponse embed(byte[] imageData, String filename) {
         return postImage("/ai/embed", imageData, filename, EmbeddingResponse.class);
     }

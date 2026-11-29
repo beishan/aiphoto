@@ -158,7 +158,7 @@ public class PhotoService {
         PhotoDTO dto = toDTO(photo);
         dto.setOcrText(photo.getOcrText());
         dto.setCompletedAiIndexes(
-                (photo.getEmbedding() != null ? 1 : 0)
+                (photo.getEmbedding() != null || photo.getLargeEmbedding() != null ? 1 : 0)
                 + (photo.isFacesIndexed() ? 1 : 0)
                 + (photo.isTagsIndexed() ? 1 : 0)
                 + (photo.isCaptionIndexed() ? 1 : 0)

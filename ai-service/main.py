@@ -31,7 +31,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="aiphoto AI Service",
     description="AI inference service for Chinese-CLIP, InsightFace, YOLOv8, and BLIP-2",
-    version=os.getenv("APP_VERSION", "0.26.70"),
+    version=os.getenv("APP_VERSION", "0.26.71"),
     lifespan=lifespan,
 )
 
@@ -145,6 +145,12 @@ def infer(name, operation):
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
+@app.post("/ai/embed-large", response_model=EmbeddingResponse)
+def embed_large(file: UploadFile = File(...)):
+    data = file.file.read()
+    return EmbeddingResponse(embedding=infer("clip_large", lambda model: model.encode_image(data, file.filename or "")))
+
+
 @app.post("/ai/embed", response_model=EmbeddingResponse)
 def embed(file: UploadFile = File(...)):
     data = file.file.read()
@@ -198,7 +204,9 @@ def embed_text(request: EmbedTextRequest):
     text = request.text.strip()
     if not text:
         raise HTTPException(status_code=422, detail="搜索文字不能为空")
-    return EmbeddingResponse(embedding=infer("clip", lambda model: model.encode_text(text)))
+    with model_manager.lock:
+        model_name = "clip_large" if model_manager.model_status("clip_large")["enabled"] else "clip"
+        return EmbeddingResponse(embedding=infer(model_name, lambda model: model.encode_text(text)))
 
 
 @app.post("/ai/batch-embed", response_model=BatchEmbedResponse)

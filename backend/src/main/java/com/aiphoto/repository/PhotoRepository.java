@@ -32,14 +32,14 @@ public interface PhotoRepository extends JpaRepository<Photo, Long>, org.springf
     @Query("SELECT COALESCE(MAX(p.id), 0) FROM Photo p")
     long maxPhotoId();
 
-    @Query("SELECT COUNT(p) FROM Photo p WHERE p.deletedAt IS NULL AND p.id > :afterId AND p.id <= :maxId AND ((:clip = true AND p.embedding IS NULL) OR (:faces = true AND p.facesIndexed = false) OR (:tags = true AND p.tagsIndexed = false) OR (:caption = true AND p.captionIndexed = false) OR (:ocr = true AND p.ocrIndexed = false) OR (:baseCaption = true AND p.baseCaption IS NULL) OR (:translation = true AND ((p.aiCaption IS NOT NULL AND p.aiCaptionZh IS NULL) OR (p.baseCaption IS NOT NULL AND p.baseCaptionZh IS NULL))))")
+    @Query("SELECT COUNT(p) FROM Photo p WHERE p.deletedAt IS NULL AND p.id > :afterId AND p.id <= :maxId AND ((:clip = true AND p.embedding IS NULL) OR (:clipLarge = true AND p.largeEmbedding IS NULL) OR (:faces = true AND p.facesIndexed = false) OR (:tags = true AND p.tagsIndexed = false) OR (:caption = true AND p.captionIndexed = false) OR (:ocr = true AND p.ocrIndexed = false) OR (:baseCaption = true AND p.baseCaption IS NULL) OR (:translation = true AND ((p.aiCaption IS NOT NULL AND p.aiCaptionZh IS NULL) OR (p.baseCaption IS NOT NULL AND p.baseCaptionZh IS NULL))))")
     long countPendingIndex(@Param("afterId") long afterId, @Param("maxId") long maxId,
-            @Param("clip") boolean clip, @Param("faces") boolean faces,
+            @Param("clipLarge") boolean clipLarge, @Param("clip") boolean clip, @Param("faces") boolean faces,
             @Param("tags") boolean tags, @Param("caption") boolean caption, @Param("ocr") boolean ocr, @Param("translation") boolean translation, @Param("baseCaption") boolean baseCaption);
 
-    @Query("SELECT p.id FROM Photo p WHERE p.deletedAt IS NULL AND p.id > :afterId AND p.id <= :maxId AND ((:clip = true AND p.embedding IS NULL) OR (:faces = true AND p.facesIndexed = false) OR (:tags = true AND p.tagsIndexed = false) OR (:caption = true AND p.captionIndexed = false) OR (:ocr = true AND p.ocrIndexed = false) OR (:baseCaption = true AND p.baseCaption IS NULL) OR (:translation = true AND ((p.aiCaption IS NOT NULL AND p.aiCaptionZh IS NULL) OR (p.baseCaption IS NOT NULL AND p.baseCaptionZh IS NULL)))) ORDER BY p.id")
+    @Query("SELECT p.id FROM Photo p WHERE p.deletedAt IS NULL AND p.id > :afterId AND p.id <= :maxId AND ((:clip = true AND p.embedding IS NULL) OR (:clipLarge = true AND p.largeEmbedding IS NULL) OR (:faces = true AND p.facesIndexed = false) OR (:tags = true AND p.tagsIndexed = false) OR (:caption = true AND p.captionIndexed = false) OR (:ocr = true AND p.ocrIndexed = false) OR (:baseCaption = true AND p.baseCaption IS NULL) OR (:translation = true AND ((p.aiCaption IS NOT NULL AND p.aiCaptionZh IS NULL) OR (p.baseCaption IS NOT NULL AND p.baseCaptionZh IS NULL)))) ORDER BY p.id")
     List<Long> pendingIndexIds(@Param("afterId") long afterId, @Param("maxId") long maxId,
-            @Param("clip") boolean clip, @Param("faces") boolean faces,
+            @Param("clipLarge") boolean clipLarge, @Param("clip") boolean clip, @Param("faces") boolean faces,
             @Param("tags") boolean tags, @Param("caption") boolean caption, @Param("ocr") boolean ocr, @Param("translation") boolean translation, @Param("baseCaption") boolean baseCaption, Pageable pageable);
 
     @Query("SELECT p FROM Photo p WHERE p.deletedAt IS NULL AND p.inTimeline = true AND p.exifDate >= :start AND p.exifDate < :end ORDER BY p.exifDate DESC, p.id DESC")
@@ -139,6 +139,9 @@ public interface PhotoRepository extends JpaRepository<Photo, Long>, org.springf
 
     @Query(value = "SELECT * FROM photos WHERE deleted_at IS NULL AND embedding <=> CAST(:query_vector AS vector) <= :threshold ORDER BY embedding <=> CAST(:query_vector AS vector) LIMIT :limit", nativeQuery = true)
     List<Photo> findByVectorSimilarity(@Param("query_vector") String queryVector, @Param("threshold") double threshold, @Param("limit") int limit);
+
+    @Query(value = "SELECT * FROM photos WHERE deleted_at IS NULL AND large_embedding <=> CAST(:vector AS vector) <= :threshold ORDER BY large_embedding <=> CAST(:vector AS vector) LIMIT :limit", nativeQuery = true)
+    List<Photo> findByLargeVectorSimilarity(@Param("vector") String vector, @Param("threshold") double threshold, @Param("limit") int limit);
 
     @Query(value = """
         SELECT p.* FROM photos p WHERE p.deleted_at IS NULL AND p.embedding IS NOT NULL

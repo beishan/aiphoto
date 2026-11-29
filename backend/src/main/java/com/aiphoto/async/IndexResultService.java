@@ -184,16 +184,29 @@ public class IndexResultService {
         }
     }
 
+    @Transactional
+    public void saveLargeEmbedding(Long id, List<Float> values) {
+        Photo photo = locked(id);
+        if (photo.getLargeEmbedding() == null) {
+            photo.setLargeEmbedding(vector(values, 768));
+            photoRepository.save(photo);
+        }
+    }
+
     private Photo locked(Long id) {
         return photoRepository.findForIndexing(id)
                 .orElseThrow(() -> new IllegalArgumentException("照片不存在或已删除"));
     }
 
     public static float[] vector(List<Float> values) {
-        if (values == null || values.size() != 512) {
-            throw new IllegalArgumentException("AI 向量必须为 512 维，请检查模型兼容性");
+        return vector(values, 512);
+    }
+
+    private static float[] vector(List<Float> values, int dimensions) {
+        if (values == null || values.size() != dimensions) {
+            throw new IllegalArgumentException("AI 向量必须为 " + dimensions + " 维，请检查模型兼容性");
         }
-        float[] result = new float[512];
+        float[] result = new float[dimensions];
         double norm = 0;
         for (int i = 0; i < result.length; i++) {
             Float value = values.get(i);

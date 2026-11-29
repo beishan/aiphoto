@@ -582,6 +582,8 @@ CREATE INDEX IF NOT EXISTS idx_photo_sources_photo ON photo_sources(photo_id);
 ALTER TABLE photos ADD COLUMN IF NOT EXISTS faces_indexed BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE photos ADD COLUMN IF NOT EXISTS tags_indexed BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE photos ADD COLUMN IF NOT EXISTS caption_indexed BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE photos ADD COLUMN IF NOT EXISTS large_embedding vector(768);
+CREATE INDEX IF NOT EXISTS idx_photos_large_embedding ON photos USING hnsw (large_embedding vector_cosine_ops);
 ALTER TABLE photos ADD COLUMN IF NOT EXISTS ocr_text TEXT;
 ALTER TABLE photos ADD COLUMN IF NOT EXISTS ai_caption_zh TEXT;
 ALTER TABLE photos ADD COLUMN IF NOT EXISTS base_caption TEXT;

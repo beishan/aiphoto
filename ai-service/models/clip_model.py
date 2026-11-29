@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 class CLIPModel:
     """Chinese-CLIP model for generating image and text embeddings with Chinese support."""
 
-    def __init__(self, model_path: str, device: str | None = None):
+    def __init__(self, model_path: str, device: str | None = None, variant: str = "ViT-B-16"):
         logger.info(f"Loading Chinese-CLIP model: {model_path}")
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         local_weights = os.path.abspath(model_path)
@@ -30,11 +30,11 @@ class CLIPModel:
         checkpoint = torch.load(local_weights, map_location="cpu", weights_only=True)
         state_dict = checkpoint.get("state_dict") if isinstance(checkpoint, dict) else None
         if not isinstance(state_dict, dict) or not state_dict:
-            raise ValueError("需要 Chinese-CLIP ViT-B/16 官方 checkpoint（含 state_dict）；不支持直接加载 OpenCLIP/HuggingFace .bin")
+            raise ValueError("需要 Chinese-CLIP 官方 checkpoint（含 state_dict）；不支持直接加载 OpenCLIP/HuggingFace .bin")
         keys = [key.removeprefix("module.") for key in state_dict]
         if "visual.class_embedding" not in keys or not any(key.startswith("bert.") for key in keys):
-            raise ValueError("权重架构不兼容，请使用 Chinese-CLIP ViT-B/16 官方 checkpoint")
-        self.model = create_model("ViT-B-16@RoBERTa-wwm-ext-base-chinese", checkpoint)
+            raise ValueError("权重架构不兼容，请使用对应的 Chinese-CLIP 官方 checkpoint")
+        self.model = create_model(f"{variant}@RoBERTa-wwm-ext-base-chinese", checkpoint)
         self.model = self.model.float() if self.device == "cpu" else self.model.to(self.device)
         self.preprocess = image_transform(224)
         self.model.eval()

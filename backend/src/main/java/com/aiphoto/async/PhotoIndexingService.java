@@ -103,18 +103,19 @@ public class PhotoIndexingService {
         }
     }
 
-    public record IndexPlan(long maxId, long total, boolean clip, boolean faces, boolean tags, boolean caption, boolean ocr, boolean translation, boolean baseCaption) {}
+    public record IndexPlan(long maxId, long total, boolean clipLarge, boolean clip, boolean faces, boolean tags, boolean caption, boolean ocr, boolean translation, boolean baseCaption) {}
 
     public IndexPlan planPendingPhotos(boolean advancedCaption) {
         var models = aiServiceClient.modelStatus();
         long max = photoRepository.maxPhotoId();
+        boolean clipLarge = models.enabled("clip_large");
         boolean clip = models.enabled("clip"), faces = models.enabled("insightface");
         boolean tags = models.enabled("yolo"), caption = advancedCaption && models.enabled("blip");
         boolean baseCaption = models.enabled("blip_base");
         boolean ocr = models.enabled("ocr");
         boolean translation = models.enabled("translation");
-        long total = photoRepository.countPendingIndex(0, max, clip, faces, tags, caption, ocr, translation, baseCaption);
-        return new IndexPlan(max, total, clip, faces, tags, caption, ocr, translation, baseCaption);
+        long total = photoRepository.countPendingIndex(0, max, clipLarge, clip, faces, tags, caption, ocr, translation, baseCaption);
+        return new IndexPlan(max, total, clipLarge, clip, faces, tags, caption, ocr, translation, baseCaption);
     }
 
     @Async
@@ -158,7 +159,7 @@ public class PhotoIndexingService {
                 private java.util.Iterator<Long> batch = List.<Long>of().iterator();
                 public boolean hasNext() {
                     if (!batch.hasNext()) {
-                        batch = photoRepository.pendingIndexIds(cursor, plan.maxId(), plan.clip(), plan.faces(),
+                        batch = photoRepository.pendingIndexIds(cursor, plan.maxId(), plan.clipLarge(), plan.clip(), plan.faces(),
                                 plan.tags(), plan.caption(), plan.ocr(), plan.translation(), plan.baseCaption(), org.springframework.data.domain.PageRequest.of(0, 100)).iterator();
                     }
                     return batch.hasNext();
@@ -175,6 +176,7 @@ public class PhotoIndexingService {
                     errors.put("photo", "照片不存在或已删除");
                 } else {
                     stages.put("storage", "pending");
+                    stages.put("clip_large", stageStatus(models.enabled("clip_large"), photo.getLargeEmbedding() != null));
                     stages.put("clip", stageStatus(models.enabled("clip"), photo.getEmbedding() != null));
                     stages.put("insightface", stageStatus(models.enabled("insightface"), photo.isFacesIndexed()));
                     stages.put("yolo", stageStatus(models.enabled("yolo"), photo.isTagsIndexed()));
@@ -186,7 +188,7 @@ public class PhotoIndexingService {
                         stages.put("translation", stageStatus(true, photo.getAiCaptionZh() != null));
                     }
                     try {
-                        boolean needsImage = List.of("clip", "insightface", "yolo", "ocr", "blip_base", "blip").stream()
+                        boolean needsImage = List.of("clip", "clip_large", "insightface", "yolo", "ocr", "blip_base", "blip").stream()
                                 .anyMatch(key -> "pending".equals(stages.get(key)));
                         if (needsImage) {
                             report(task, total, processed, succeeded, failed, id, photo.getOriginalFilename(),
@@ -195,6 +197,11 @@ public class PhotoIndexingService {
                         byte[] data = needsImage ? storageService.downloadBytes(photo.getFilePath()) : null;
                         stages.put("storage", needsImage ? "completed" : "skipped");
                         String filename = photo.getOriginalFilename();
+                        if ("pending".equals(stages.get("clip_large"))) {
+                            report(task, total, processed, succeeded, failed, id, filename, "生成增强语义向量", "clip_large", stages, failures);
+                            stage(errors, stages, "clip_large", () -> resultService.saveLargeEmbedding(id,
+                                    aiServiceClient.embedLarge(data, filename).getEmbedding()));
+                        }
                         if (models.enabled("clip") && photo.getEmbedding() == null) {
                             report(task, total, processed, succeeded, failed, id, filename, "生成语义向量", "clip", stages, failures);
                             stage(errors, stages, "clip", () -> resultService.saveEmbedding(id,

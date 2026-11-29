@@ -77,11 +77,13 @@ public class SearchService {
 
         AiServiceClient.EmbeddingResponse resp = aiServiceClient.embedText(searchQuery);
         String vectorStr = vectorToString(resp.getEmbedding());
-        List<Photo> results = photoRepository.findByVectorSimilarity(vectorStr, threshold, 200);
+        boolean large = resp.getEmbedding().size() == 768;
+        List<Photo> results = large ? photoRepository.findByLargeVectorSimilarity(vectorStr, threshold, 200)
+                : photoRepository.findByVectorSimilarity(vectorStr, threshold, 200);
 
         results.sort((a, b) -> {
-            double distA = cosineDistance(a.getEmbedding(), resp.getEmbedding());
-            double distB = cosineDistance(b.getEmbedding(), resp.getEmbedding());
+            double distA = cosineDistance(large ? a.getLargeEmbedding() : a.getEmbedding(), resp.getEmbedding());
+            double distB = cosineDistance(large ? b.getLargeEmbedding() : b.getEmbedding(), resp.getEmbedding());
             return Double.compare(distA, distB);
         });
 

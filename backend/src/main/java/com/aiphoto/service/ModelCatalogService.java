@@ -58,6 +58,7 @@ public class ModelCatalogService {
         ADVANCED_CAPTION("advanced_caption", "高级图片描述", "BLIP-2 OPT 2.7B", "vision"),
         TRANSLATION("caption_translation", "图片描述英译中", "OPUS-MT en-zh", "vision"),
         OCR("ocr", "OCR 文字识别模型", "Tesseract OCR", "vision"),
+        LARGE_VECTOR("image_vector_large", "增强语义向量", "Chinese-CLIP ViT-L/14", "embedding"),
         IMAGE_VECTOR("image_vector", "图片向量模型", "Chinese-CLIP", "embedding"),
         SIMILAR_IMAGE("similar_image", "相似图片识别模型", " perceptual Hash + CLIP", "embedding"),
         DUPLICATE_DETECTION("duplicate_detection", "重复照片检测模型", "pHash + MD5", "utility"),
@@ -102,6 +103,9 @@ public class ModelCatalogService {
     public List<Map<String, Object>> getOnlineModels() {
         // Only list artifacts this service can install and actually run.
         return List.of(
+                online("chinese-clip-vit-large", "Chinese-CLIP ViT-L/14", ModelType.LARGE_VECTOR,
+                        "https://huggingface.co/OFA-Sys/chinese-clip-vit-large-patch14/resolve/main/clip_cn_vit-l-14.pt",
+                        "clip_cn_vit-l-14.pt", 1_630_000_000L, "OFA-Sys/Chinese-CLIP"),
                 online("chinese-clip-vit-base", "Chinese-CLIP ViT-B/16", ModelType.IMAGE_VECTOR,
                         "https://huggingface.co/OFA-Sys/chinese-clip-vit-base-patch16/resolve/main/clip_cn_vit-b-16.pt",
                         "clip_cn_vit-b-16.pt", 0, "OFA-Sys/Chinese-CLIP"),
@@ -144,6 +148,7 @@ public class ModelCatalogService {
      */
     public String getAiServiceModelName(String typeKey) {
         return switch (typeKey) {
+            case "image_vector_large" -> "clip_large";
             case "image_vector", "similar_image" -> "clip";
             case "face_detection", "face_recognition" -> "insightface";
             case "object_detection", "image_classification" -> "yolo";

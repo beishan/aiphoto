@@ -12,7 +12,7 @@ def validate_model_path(name: str, path: Path) -> None:
         if name == "blip":
             hint = "；请放置包含配置、处理器和全部权重的 BLIP-2 本地目录"
         raise ValueError(f"本地模型不存在: {path}{hint}")
-    if name in {"clip", "yolo"}:
+    if name in {"clip", "clip_large", "yolo"}:
         if not path.is_file() or path.stat().st_size == 0:
             raise ValueError("请选择非空的模型权重文件")
         if name == "yolo" and path.suffix.lower() != ".pt":
