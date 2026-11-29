@@ -16,8 +16,11 @@ class BLIPBaseModel:
         ).to(device).eval()
 
     @torch.inference_mode()
-    def generate_caption(self, data: bytes, filename: str) -> str:
+    def generate_caption(self, data: bytes, filename: str, prompt: str | None = None) -> str:
         image = decode_media(data, filename)
-        inputs = self.processor(images=image, return_tensors="pt").to(self.device, self.dtype)
+        options = {"images": image, "return_tensors": "pt"}
+        if prompt:
+            options["text"] = prompt
+        inputs = self.processor(**options).to(self.device, self.dtype)
         output = self.model.generate(**inputs, max_new_tokens=48, num_beams=3)
         return self.processor.decode(output[0], skip_special_tokens=True).strip()

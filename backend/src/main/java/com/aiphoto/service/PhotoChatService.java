@@ -23,9 +23,10 @@ public class PhotoChatService {
     public record Message(String role, String content) {}
 
     public String testCaption(Long id, String model, String prompt) throws Exception {
-        if (model == null || !List.of("qwen_caption", "qwen_abliterated", "gemma_caption").contains(model)
-                || prompt == null || prompt.isBlank() || prompt.length() > 2000) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择有效的模型并输入 1 至 2000 字的指令");
+        if (model == null || !List.of("qwen_caption", "qwen_abliterated", "gemma_caption", "blip", "blip_base", "ocr", "yolo", "insightface", "clip", "clip_large").contains(model)
+                || prompt == null || prompt.length() > 2000
+                || (prompt.isBlank() && List.of("qwen_caption", "qwen_abliterated", "gemma_caption").contains(model))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择有效的模型和指令");
         }
         var photo = photos.findById(id).filter(value -> value.getDeletedAt() == null)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "照片不存在"));
@@ -33,10 +34,25 @@ public class PhotoChatService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请先在模型管理启用所选模型");
         }
         byte[] data = storage.downloadBytes(photo.getFilePath());
+        String filename = photo.getOriginalFilename();
+        switch (model) {
+            case "ocr": {
+                var result = ai.recognizeText(data, filename);
+                if (result == null || result.text() == null) throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "OCR 未返回结果");
+                return result.text().isBlank() ? "未识别到文字" : result.text();
+            }
+            case "yolo": return mapper.writerWithDefaultPrettyPrinter().writeValueAsString(ai.classify(data, filename));
+            case "insightface": return mapper.writerWithDefaultPrettyPrinter().writeValueAsString(ai.detectFaces(data, filename));
+            case "clip": return mapper.writerWithDefaultPrettyPrinter().writeValueAsString(ai.embed(data, filename));
+            case "clip_large": return mapper.writerWithDefaultPrettyPrinter().writeValueAsString(ai.embedLarge(data, filename));
+            default: break;
+        }
         var response = switch (model) {
             case "qwen_caption" -> ai.detailedCaption(data, photo.getOriginalFilename(), prompt);
             case "qwen_abliterated" -> ai.communityCaption(data, photo.getOriginalFilename(), prompt);
             case "gemma_caption" -> ai.gemmaCaption(data, photo.getOriginalFilename(), prompt);
+            case "blip" -> ai.caption(data, photo.getOriginalFilename(), prompt);
+            case "blip_base" -> ai.baseCaption(data, photo.getOriginalFilename(), prompt);
             default -> throw new IllegalArgumentException("不支持的模型");
         };
         if (response == null || response.getCaption() == null || response.getCaption().isBlank()) {

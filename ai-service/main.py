@@ -32,7 +32,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="aiphoto AI Service",
     description="AI inference service for Chinese-CLIP, InsightFace, YOLOv8, and BLIP-2",
-    version=os.getenv("APP_VERSION", "0.26.96"),
+    version=os.getenv("APP_VERSION", "0.26.97"),
     lifespan=lifespan,
 )
 
@@ -214,15 +214,17 @@ def caption_chat(file: UploadFile = File(...), messages: str = Form(..., max_len
 
 
 @app.post("/ai/caption-base", response_model=CaptionResponse)
-def caption_base(file: UploadFile = File(...)):
+def caption_base(file: UploadFile = File(...), prompt: str | None = Form(default=None, max_length=2000)):
     data = file.file.read()
-    return CaptionResponse(caption=infer("blip_base", lambda model: model.generate_caption(data, file.filename or "")))
+    return CaptionResponse(caption=infer("blip_base", lambda model: model.generate_caption(
+        data, file.filename or "", prompt) if prompt else model.generate_caption(data, file.filename or "")))
 
 
 @app.post("/ai/caption", response_model=CaptionResponse)
-def caption(file: UploadFile = File(...)):
+def caption(file: UploadFile = File(...), prompt: str | None = Form(default=None, max_length=2000)):
     data = file.file.read()
-    text = infer("blip", lambda model: model.generate_caption(data, filename=file.filename))
+    text = infer("blip", lambda model: model.generate_caption(
+        data, filename=file.filename, prompt=prompt) if prompt else model.generate_caption(data, filename=file.filename))
     return CaptionResponse(caption=text)
 
 

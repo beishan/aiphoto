@@ -28,18 +28,21 @@ class BLIPModel:
         self.model.eval()
         logger.info(f"BLIP-2 model loaded on {self.device}")
 
-    def generate_caption(self, image_data: bytes, max_length: int = 100, filename: str = "") -> str:
+    def generate_caption(self, image_data: bytes, max_length: int = 100, filename: str = "", prompt: str | None = None) -> str:
         """Generate a caption for an image."""
         image = decode_media(image_data, filename)
 
-        inputs = self.processor(images=image, return_tensors="pt").to(
+        processor_options = {"images": image, "return_tensors": "pt"}
+        if prompt:
+            processor_options["text"] = prompt
+        inputs = self.processor(**processor_options).to(
             self.device, torch.float16 if self.device == "cuda" else torch.float32
         )
 
         with torch.no_grad():
             generated_ids = self.model.generate(
                 **inputs,
-                max_length=max_length,
+                **({"max_new_tokens": max_length} if prompt else {"max_length": max_length}),
                 num_beams=5,
                 repetition_penalty=1.5,
             )

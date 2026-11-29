@@ -86,20 +86,31 @@ const gemmaPrompt = ref(defaultDetailedPrompt)
 const savingDetailedPrompt = ref(false)
 const promptTestVisible = ref(false)
 type DetailedModel = 'qwen_caption' | 'qwen_abliterated' | 'gemma_caption'
-const promptTestModel = ref<DetailedModel>('qwen_caption')
+type TestableCaptionModel = DetailedModel | 'blip' | 'blip_base' | 'ocr' | 'yolo' | 'insightface' | 'clip' | 'clip_large'
+const promptTestModel = ref<TestableCaptionModel>('qwen_caption')
+const blipTestPrompt = ref('')
+const blipBaseTestPrompt = ref('')
+const testPromptValue = computed(() => ({
+  qwen_caption: detailedPrompt.value, qwen_abliterated: communityPrompt.value,
+  gemma_caption: gemmaPrompt.value, blip: blipTestPrompt.value, blip_base: blipBaseTestPrompt.value,
+  ocr: '', yolo: '', insightface: '', clip: '', clip_large: '',
+}[promptTestModel.value]))
 
-function openPromptTest(model: DetailedModel) {
+function openPromptTest(model: TestableCaptionModel) {
   promptTestModel.value = model
   promptTestVisible.value = true
 }
 
-async function selectTestPrompt(model: DetailedModel, prompt: string) {
-  const key = { qwen_caption: 'ai_detailed_caption_prompt', qwen_abliterated: 'ai_qwen_abliterated_prompt', gemma_caption: 'ai_gemma_caption_prompt' }[model]
+async function selectTestPrompt(model: TestableCaptionModel, prompt: string) {
+  const key = { qwen_caption: 'ai_detailed_caption_prompt', qwen_abliterated: 'ai_qwen_abliterated_prompt', gemma_caption: 'ai_gemma_caption_prompt', blip: 'ai_blip_test_prompt', blip_base: 'ai_blip_base_test_prompt', ocr: '', yolo: '', insightface: '', clip: '', clip_large: '' }[model]
+  if (!key) return
   try {
     await settingStore.updateSettings({ [key]: prompt })
     if (model === 'qwen_caption') detailedPrompt.value = prompt
     else if (model === 'qwen_abliterated') communityPrompt.value = prompt
-    else gemmaPrompt.value = prompt
+    else if (model === 'gemma_caption') gemmaPrompt.value = prompt
+    else if (model === 'blip') blipTestPrompt.value = prompt
+    else blipBaseTestPrompt.value = prompt
     message.success('已保存所选指令')
   } catch { message.error('保存指令失败，请重试') }
 }
@@ -115,6 +126,8 @@ onMounted(async () => {
   detailedPrompt.value = settingStore.getSetting('ai_detailed_caption_prompt', '') || defaultDetailedPrompt
   communityPrompt.value = settingStore.getSetting('ai_qwen_abliterated_prompt', '') || defaultDetailedPrompt
   gemmaPrompt.value = settingStore.getSetting('ai_gemma_caption_prompt', '') || defaultDetailedPrompt
+  blipTestPrompt.value = settingStore.getSetting('ai_blip_test_prompt', '')
+  blipBaseTestPrompt.value = settingStore.getSetting('ai_blip_base_test_prompt', '')
 
   // Load users, tags, folders
   await Promise.all([
@@ -1324,6 +1337,8 @@ const systemStorageFolders = computed(() => [
             { label: '在线下载', value: 'online' },
             { label: `下载任务${downloadTasks.length ? `（${downloadTasks.length}）` : ''}`, value: 'downloads' },
           ]" aria-label="模型管理分类" />
+          <CaptionPromptTest v-model:show="promptTestVisible" :model="promptTestModel"
+            :prompt="testPromptValue" :default-prompt="['blip', 'blip_base'].includes(promptTestModel) ? '' : defaultDetailedPrompt" @select="selectTestPrompt" />
 
           <!-- Local Models Tab -->
           <el-alert v-if="modelLoadErrors.length" type="warning" :closable="false" :title="modelLoadErrors.join(' ')" />
@@ -1366,6 +1381,8 @@ const systemStorageFolders = computed(() => [
                     <div class="model-actions">
                       <el-button type="primary" size="small" :loading="modelLoading" @click="saveModel(model)">保存并加载</el-button>
                       <el-button size="small" :disabled="modelLoading || !model.enabled" @click="reloadModel(model)">重新加载</el-button>
+                      <el-button v-if="['qwen_caption', 'qwen_abliterated', 'gemma_caption', 'blip', 'blip_base', 'ocr', 'yolo', 'insightface', 'clip', 'clip_large'].includes(model.name)"
+                        size="small" @click="openPromptTest(model.name as TestableCaptionModel)">测试</el-button>
                     </div>
                   </div>
                 </div>
@@ -1612,7 +1629,7 @@ const systemStorageFolders = computed(() => [
             </el-space>
           </div>
           <CaptionPromptTest v-model:show="promptTestVisible" :model="promptTestModel"
-            :prompt="promptTestModel === 'qwen_caption' ? detailedPrompt : promptTestModel === 'qwen_abliterated' ? communityPrompt : gemmaPrompt" @select="selectTestPrompt" />
+            :prompt="testPromptValue" :default-prompt="['blip', 'blip_base'].includes(promptTestModel) ? '' : defaultDetailedPrompt" @select="selectTestPrompt" />
           <div class="panel-card">
             <div class="setting-info">
               <span class="label-text">补建照片索引</span>

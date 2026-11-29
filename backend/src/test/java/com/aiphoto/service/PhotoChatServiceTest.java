@@ -19,6 +19,67 @@ import org.junit.jupiter.api.Test;
 
 class PhotoChatServiceTest {
     @Test
+    void testsObjectDetectionWithoutModifyingPhoto() throws Exception {
+        var photos = mock(PhotoRepository.class);
+        var storage = mock(LocalStorageService.class);
+        var ai = mock(AiServiceClient.class);
+        var results = mock(IndexResultService.class);
+        var photo = new Photo();
+        photo.setFilePath("photo.jpg");
+        photo.setOriginalFilename("photo.jpg");
+        var state = new AiServiceClient.ModelState();
+        state.setName("yolo");
+        state.setEnabled(true);
+        var overview = new AiServiceClient.ModelOverview();
+        overview.setModels(List.of(state));
+        var detected = new AiServiceClient.ClassifyResponse();
+        var tag = new AiServiceClient.ClassifyResponse.TagResult();
+        tag.setName("person");
+        tag.setConfidence(0.9);
+        detected.setTags(List.of(tag));
+        byte[] bytes = {1};
+        when(photos.findById(1L)).thenReturn(Optional.of(photo));
+        when(storage.downloadBytes("photo.jpg")).thenReturn(bytes);
+        when(ai.modelStatus()).thenReturn(overview);
+        when(ai.classify(bytes, "photo.jpg")).thenReturn(detected);
+        var service = new PhotoChatService(photos, storage, ai, results, new ObjectMapper());
+
+        org.junit.jupiter.api.Assertions.assertTrue(service.testCaption(1L, "yolo", "").contains("person"));
+        org.mockito.Mockito.verifyNoInteractions(results);
+    }
+
+    @Test
+    void testsBlipWithCustomOrDefaultPrompt() throws Exception {
+        var photos = mock(PhotoRepository.class);
+        var storage = mock(LocalStorageService.class);
+        var ai = mock(AiServiceClient.class);
+        var results = mock(IndexResultService.class);
+        var photo = new Photo();
+        photo.setFilePath("photo.jpg");
+        photo.setOriginalFilename("photo.jpg");
+        var state = new AiServiceClient.ModelState();
+        state.setName("blip");
+        state.setEnabled(true);
+        var overview = new AiServiceClient.ModelOverview();
+        overview.setModels(List.of(state));
+        var answer = new AiServiceClient.CaptionResponse();
+        answer.setCaption("a person");
+        byte[] bytes = {1};
+        when(photos.findById(1L)).thenReturn(Optional.of(photo));
+        when(storage.downloadBytes("photo.jpg")).thenReturn(bytes);
+        when(ai.modelStatus()).thenReturn(overview);
+        when(ai.caption(bytes, "photo.jpg", "Describe the clothes")).thenReturn(answer);
+        when(ai.caption(bytes, "photo.jpg", "")).thenReturn(answer);
+        var service = new PhotoChatService(photos, storage, ai, results, new ObjectMapper());
+
+        assertEquals("a person", service.testCaption(1L, "blip", "Describe the clothes"));
+        assertEquals("a person", service.testCaption(1L, "blip", ""));
+        verify(ai).caption(bytes, "photo.jpg", "Describe the clothes");
+        verify(ai).caption(bytes, "photo.jpg", "");
+        org.mockito.Mockito.verifyNoInteractions(results);
+    }
+
+    @Test
     void promptTestUsesGemmaWithTheSelectedPrompt() throws Exception {
         var photos = mock(PhotoRepository.class);
         var storage = mock(LocalStorageService.class);

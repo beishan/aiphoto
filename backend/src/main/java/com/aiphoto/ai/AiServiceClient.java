@@ -115,8 +115,16 @@ public class AiServiceClient {
         return postImage("/ai/caption-base", imageData, filename, CaptionResponse.class);
     }
 
+    public CaptionResponse baseCaption(byte[] imageData, String filename, String prompt) {
+        return postImage("/ai/caption-base", imageData, filename, CaptionResponse.class, prompt);
+    }
+
     public CaptionResponse caption(byte[] imageData, String filename) {
         return postImage("/ai/caption", imageData, filename, CaptionResponse.class);
+    }
+
+    public CaptionResponse caption(byte[] imageData, String filename, String prompt) {
+        return postImage("/ai/caption", imageData, filename, CaptionResponse.class, prompt);
     }
 
     /**
