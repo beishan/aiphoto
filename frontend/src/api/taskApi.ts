@@ -13,6 +13,9 @@ export interface AiTask {
 }
 
 export const taskApi = {
+  retry(id: number) {
+    return http.post<{ taskId: number; legacy: boolean; message?: string }>(`/tasks/${id}/retry`)
+  },
   control(id: number, action: 'pause' | 'resume' | 'stop') {
     return http.post<AiTask>(`/tasks/${id}/control`, { action })
   },

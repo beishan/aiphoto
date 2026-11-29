@@ -32,6 +32,8 @@ public class AiTask {
 
     @Column(columnDefinition = "TEXT")
     private String resultJson;
+    @Column(columnDefinition = "TEXT")
+    private String requestJson;
 
     @CreationTimestamp
     private LocalDateTime createdAt;

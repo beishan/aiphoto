@@ -19,6 +19,60 @@ public class TaskController {
 
     private final AiTaskRepository aiTaskRepository;
     private final PhotoIndexingService photoIndexingService;
+    private final com.aiphoto.repository.UserRepository users;
+    private final com.aiphoto.repository.PhotoRepository photos;
+    private final com.fasterxml.jackson.databind.ObjectMapper mapper;
+
+    @PostMapping("/{id}/retry")
+    public java.util.Map<String, Object> retry(@PathVariable Long id,
+                                               org.springframework.security.core.Authentication authentication) {
+        AiTask previous = aiTaskRepository.findById(id).orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "任务不存在"));
+        if (previous.getType() != AiTask.TaskType.INDEX
+                || !List.of(AiTask.TaskStatus.COMPLETED, AiTask.TaskStatus.FAILED, AiTask.TaskStatus.STOPPED).contains(previous.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "仅已结束的照片索引任务可以重新执行");
+        }
+        if (photoIndexingService.isTaskActive(id)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "任务正在结束当前阶段，请稍后重新执行");
+        }
+        try {
+            var ids = mapper.readValue(previous.getPhotoIdsJson() == null ? "[]" : previous.getPhotoIdsJson(),
+                    new com.fasterxml.jackson.core.type.TypeReference<List<Long>>() {});
+            boolean legacy = previous.getRequestJson() == null;
+            var request = legacy ? new PhotoController.IndexSelectedRequest(ids, false, false, null)
+                    : mapper.readValue(previous.getRequestJson(), PhotoController.IndexSelectedRequest.class);
+            if (legacy && ids.size() == 1 && previous.getResultJson() != null) {
+                var stagesNode = mapper.readTree(previous.getResultJson()).path("stages");
+                var selected = new java.util.ArrayList<String>();
+                for (String stage : List.of("clip", "clip_large", "insightface", "yolo", "ocr", "blip_base", "blip", "qwen_caption", "qwen_abliterated")) {
+                    String state = stagesNode.path(stage).asText("");
+                    if (!state.isEmpty() && !List.of("disabled", "skipped").contains(state)) selected.add(stage);
+                }
+                if (!selected.isEmpty()) request = new PhotoController.IndexSelectedRequest(ids, false, false, selected);
+            }
+            if (request.stages() != null) photoIndexingService.validateSelectedStages(request.stages());
+            Long userId = users.findByUsername(authentication.getName()).orElseThrow(
+                    () -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户不存在")).getId();
+            PhotoIndexingService.IndexPlan plan = null;
+            if (ids.isEmpty()) {
+                plan = photoIndexingService.planPendingPhotos(request.advancedCaption(), request.detailedCaption());
+                if (plan.total() == 0) return java.util.Map.of("taskId", 0, "message", "没有需要补建的照片", "legacy", legacy);
+            } else if (photos.findAllById(ids).size() != ids.size()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "部分照片不存在或已删除");
+            }
+            AiTask task = new AiTask();
+            task.setType(AiTask.TaskType.INDEX);
+            task.setPhotoIdsJson(mapper.writeValueAsString(ids));
+            task.setRequestJson(mapper.writeValueAsString(request));
+            task = aiTaskRepository.save(task);
+            if (plan != null) photoIndexingService.indexPendingPhotos(task.getId(), plan, userId);
+            else if (request.stages() != null) photoIndexingService.indexSelectedStages(task.getId(), ids, userId, request.stages());
+            else photoIndexingService.indexPhotos(task.getId(), ids, userId, request.advancedCaption(), request.detailedCaption());
+            return java.util.Map.of("taskId", task.getId(), "legacy", legacy);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "任务参数无法读取", exception);
+        }
+    }
 
     @PostMapping("/{id}/control")
     public AiTask control(@PathVariable Long id, @RequestBody TaskControl request) {

@@ -160,6 +160,7 @@ CREATE TABLE IF NOT EXISTS ai_tasks (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     finished_at TIMESTAMP
 );
+ALTER TABLE ai_tasks ADD COLUMN IF NOT EXISTS request_json TEXT;
 
 -- Training sets table
 CREATE TABLE IF NOT EXISTS training_sets (

@@ -1053,6 +1053,24 @@ async function controlTask(task: AiTask, action: 'pause' | 'resume' | 'stop') {
   }
 }
 
+async function retryTask(task: AiTask) {
+  if (controllingTask.value !== null) return
+  controllingTask.value = task.id
+  try {
+    const { data } = await taskApi.retry(task.id)
+    if (!data.taskId) message.info(data.message || '没有需要处理的照片')
+    else {
+      message.success(`已创建任务 #${data.taskId}`)
+      if (data.legacy) message.warning('历史任务未保存完整参数，已根据现有记录恢复可识别的项目')
+      taskFilter.value = 'all'
+      taskPage.value = 1
+      void loadTasks()
+    }
+  } catch (error: any) {
+    message.error(error.response?.data?.message || '重新执行失败')
+  } finally { controllingTask.value = null }
+}
+
 function getTaskTypeText(type: string): string {
   const map: Record<string, string> = {
     INDEX: '照片索引',
@@ -1631,6 +1649,8 @@ const systemStorageFolders = computed(() => [
               <el-table-column label="操作" min-width="184">
                 <template #default="{ row }">
                   <el-button v-if="row.resultJson || row.type === 'INDEX'" link type="primary" @click="showTaskResult(row)">查看详情</el-button>
+                  <el-button v-if="row.type === 'INDEX' && ['COMPLETED', 'FAILED', 'STOPPED'].includes(row.status)"
+                    link type="primary" :disabled="controllingTask !== null" @click="retryTask(row)">重新执行</el-button>
                   <template v-if="canControlTask(row)">
                     <el-button v-if="row.status === 'PAUSED'" link type="primary" :disabled="controllingTask !== null" @click="controlTask(row, 'resume')">继续</el-button>
                     <el-button v-else link :disabled="controllingTask !== null" @click="controlTask(row, 'pause')">暂停</el-button>
@@ -1651,6 +1671,8 @@ const systemStorageFolders = computed(() => [
               <div class="index-result">
                 <section class="index-summary">
                   <div class="index-summary-heading"><strong>{{ getTaskStatusText(taskResult.status) }}</strong><span>{{ taskResult.progress }}%</span></div>
+                  <el-button v-if="['COMPLETED', 'FAILED', 'STOPPED'].includes(taskResult.status)" link type="primary"
+                    :disabled="controllingTask !== null" @click="retryTask(taskResult)">重新执行</el-button>
                   <el-progress :percentage="taskResult.progress" :show-text="false" />
                   <div v-if="taskDetails.planned != null" class="index-counts">
                     <span>计划 <b>{{ taskDetails.planned }}</b> 张</span>

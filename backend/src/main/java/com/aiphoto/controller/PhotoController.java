@@ -301,6 +301,7 @@ public class PhotoController {
         AiTask aiTask = new AiTask();
         aiTask.setType(AiTask.TaskType.INDEX);
         aiTask.setPhotoIdsJson("[]");
+        aiTask.setRequestJson(writeIndexRequest(new IndexSelectedRequest(null, advancedCaption, detailedCaption, null)));
         aiTask = aiTaskRepository.save(aiTask);
 
         photoIndexingService.indexPendingPhotos(aiTask.getId(), plan, getUserId(authentication));
@@ -326,6 +327,7 @@ public class PhotoController {
         AiTask task = new AiTask();
         task.setType(AiTask.TaskType.INDEX);
         task.setPhotoIdsJson(ids.toString());
+        task.setRequestJson(writeIndexRequest(request));
         task = aiTaskRepository.save(task);
         if (request.stages() == null) {
             photoIndexingService.indexPhotos(task.getId(), ids, userId, request.advancedCaption(), request.detailedCaption());
@@ -336,4 +338,12 @@ public class PhotoController {
     }
 
     public record IndexSelectedRequest(List<Long> ids, boolean advancedCaption, boolean detailedCaption, List<String> stages) {}
+
+    private String writeIndexRequest(IndexSelectedRequest request) {
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(request);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            throw new IllegalStateException("无法保存任务参数", exception);
+        }
+    }
 }

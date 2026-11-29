@@ -39,6 +39,11 @@ public class PhotoIndexingService {
     private final IndexResultService resultService;
     private final ObjectMapper objectMapper;
     private final Object taskMonitor = new Object();
+    private final java.util.Set<Long> activeTasks = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    public boolean isTaskActive(Long id) {
+        return activeTasks.contains(id);
+    }
 
     @PostConstruct
     void closeInterruptedTasks() {
@@ -165,6 +170,7 @@ public class PhotoIndexingService {
     private void runIndex(Long taskId, List<Long> photoIds, Long requestingUserId, IndexPlan plan, boolean advancedCaption, boolean detailed, List<String> selected) {
         AiTask task = aiTaskRepository.findById(taskId).orElse(null);
         if (task == null) return;
+        activeTasks.add(taskId);
         List<Map<String, Object>> failures = new ArrayList<>();
         long succeeded = 0;
         long failed = 0;
@@ -339,16 +345,20 @@ public class PhotoIndexingService {
             task.setStatus(AiTask.TaskStatus.FAILED);
             task.setResultJson(json(Map.of("error", error(exception))));
         } finally {
-            synchronized (taskMonitor) {
-                var current = aiTaskRepository.findById(taskId).orElseThrow();
-                if (current.getStatus() == TaskStatus.STOPPED || task.getStatus() == TaskStatus.STOPPED) {
-                    task.setStatus(TaskStatus.STOPPED);
-                    task.setProgress((int) Math.min(99, processed * 100 / Math.max(1, total)));
-                    task.setResultJson(json(Map.of("total", processed, "planned", total, "succeeded", succeeded,
-                            "failed", failed, "failures", failures, "failuresTruncated", failed > failures.size(), "stages", total == 1 ? stages : Map.of())));
+            try {
+                synchronized (taskMonitor) {
+                    var current = aiTaskRepository.findById(taskId).orElseThrow();
+                    if (current.getStatus() == TaskStatus.STOPPED || task.getStatus() == TaskStatus.STOPPED) {
+                        task.setStatus(TaskStatus.STOPPED);
+                        task.setProgress((int) Math.min(99, processed * 100 / Math.max(1, total)));
+                        task.setResultJson(json(Map.of("total", processed, "planned", total, "succeeded", succeeded,
+                                "failed", failed, "failures", failures, "failuresTruncated", failed > failures.size(), "stages", total == 1 ? stages : Map.of())));
+                    }
+                    task.setFinishedAt(LocalDateTime.now());
+                    aiTaskRepository.save(task);
                 }
-                task.setFinishedAt(LocalDateTime.now());
-                aiTaskRepository.save(task);
+            } finally {
+                activeTasks.remove(taskId);
             }
             send(task, task.getStatus() == AiTask.TaskStatus.COMPLETED
                     ? "AI 分析完成" : task.getStatus() == TaskStatus.STOPPED
