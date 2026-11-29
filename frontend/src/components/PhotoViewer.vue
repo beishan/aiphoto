@@ -38,6 +38,17 @@ const newAlbumName = ref('')
 const showCreateAlbum = ref(false)
 
 const currentPhoto = computed(() => props.photos[currentIndex.value])
+const previewCaption = ref<string | null>(null)
+watch([() => props.show, () => currentPhoto.value?.id], async ([show, id], _previous, onCleanup) => {
+  let active = true
+  onCleanup(() => { active = false })
+  previewCaption.value = show ? currentPhoto.value?.aiCaption ?? null : null
+  if (!show || !id) return
+  try {
+    const { data } = await photoApi.get(id)
+    if (active) previewCaption.value = data.aiCaption
+  } catch { /* Keep the caption already present in the photo list. */ }
+}, { immediate: true })
 const indexingPhoto = ref(false)
 async function indexCurrentPhoto() {
   if (!currentPhoto.value || indexingPhoto.value) return
@@ -387,6 +398,10 @@ onUnmounted(() => {
           <span>{{ Math.round(imageScale * 100) }}% · 滚轮缩放<span v-if="imageScale > 1"> · 左键拖动</span></span>
           <button v-if="imageScale > 1" type="button" @click="resetImageTransform">重置</button>
         </div>
+        <div v-if="previewCaption" class="caption-bar" aria-label="AI 图片描述">
+          <span>AI 描述</span>
+          <p>{{ previewCaption }}</p>
+        </div>
 
         <!-- Info panel -->
         <Transition name="slide-up">
@@ -402,10 +417,6 @@ onUnmounted(() => {
             <div class="info-row" v-if="currentPhoto.width">
               <span class="info-label">尺寸</span>
               <span class="info-value">{{ currentPhoto.width }} x {{ currentPhoto.height }}</span>
-            </div>
-            <div class="info-row" v-if="currentPhoto.aiCaption">
-              <span class="info-label">AI 描述</span>
-              <span class="info-value">{{ currentPhoto.aiCaption }}</span>
             </div>
             <div class="info-row" v-if="currentPhoto.note">
               <span class="info-label">备注</span>
@@ -673,6 +684,19 @@ onUnmounted(() => {
   word-break: break-all;
 }
 
+.caption-bar {
+  max-width: min(720px, 80vw);
+  max-height: 20vh;
+  overflow: auto;
+  margin: 0 auto 12px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.68);
+  color: #fff;
+  text-align: center;
+}
+.caption-bar span { color: #bbb; font-size: 12px; }
+.caption-bar p { margin: 4px 0 0; overflow-wrap: anywhere; }
 .zoom-status {
   position: absolute;
   bottom: 16px;
