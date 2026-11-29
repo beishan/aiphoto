@@ -1527,33 +1527,48 @@ const systemStorageFolders = computed(() => [
             </el-table>
           </div>
           <el-dialog v-model="taskResultVisible" append-to-body :title="taskResult ? '任务 #' + taskResult.id + ' 的详情' : '任务详情'"
-            width="min(640px, 92vw)" @closed="closeTaskResult">
+            width="min(760px, 94vw)" class="index-task-dialog" @closed="closeTaskResult">
             <template v-if="taskResult?.type === 'INDEX'">
-              <p>状态：{{ getTaskStatusText(taskResult.status) }} · 进度：{{ taskResult.progress }}%</p>
-              <p v-if="canControlTask(taskResult)">暂停或停止会在当前处理阶段结束后生效，已保存的索引会保留。</p>
-              <p v-if="taskDetails.planned != null">计划 {{ taskDetails.planned }} 张，已处理 {{ taskDetails.processed ?? taskDetails.total ?? 0 }} 张，成功 {{ taskDetails.succeeded ?? 0 }} 张，失败 {{ taskDetails.failed ?? 0 }} 张</p>
-              <p v-if="taskDetails.stage">当前：{{ taskDetails.stage }} · 照片 #{{ taskDetails.photoId }} {{ taskDetails.filename }}</p>
-              <p v-if="taskDetails.updatedAt">更新于 {{ formatDate(taskDetails.updatedAt) }}</p>
-              <el-table v-if="Object.keys(taskDetails.stages ?? {}).length"
-                :data="Object.entries(taskDetails.stages as Record<string, string>).map(([key, status]) => ({
-                  name: stageLabels[key] ?? key, status: stageStatusLabels[status] ?? status,
-                }))" size="small" aria-label="索引阶段">
-                <el-table-column prop="name" label="索引阶段" />
-                <el-table-column prop="status" label="处理状态" />
-              </el-table>
-              <div v-if="taskPhoto">
-                <p><strong>照片已保存的识别结果</strong> · {{ taskPhoto.originalFilename || '#' + taskPhoto.id }}</p>
-                <p>分类标签：{{ taskPhoto.tags.filter(tag => tag.source === 'AI').map(tag => tag.confidence == null ? tag.name : tag.name + ' (' + Math.round(tag.confidence * 100) + '%)').join('、') || '无' }}</p>
-                <p>人脸：{{ taskPhoto.faceCount ?? '—' }} 张。人物：{{ taskPhoto.people.map(person => person.name || '未命名人物 #' + person.id).join('、') || '无已关联人物' }}</p>
-                <p style="overflow-wrap: anywhere">基础描述：{{ taskPhoto.baseCaptionZh || taskPhoto.baseCaption || '无' }}</p>
-                <p style="overflow-wrap: anywhere">高级描述：{{ taskPhoto.aiCaptionZh || taskPhoto.aiCaption || '无' }}</p>
-                <p style="white-space: pre-wrap; overflow-wrap: anywhere">详细描述：{{ taskPhoto.detailedCaption || '无' }}</p>
-                <p style="white-space: pre-wrap; overflow-wrap: anywhere">OCR 文字：{{ taskPhoto.ocrText || '无' }}</p>
-              </div>
-              <p v-else-if="taskPhotoError">无法读取照片的识别结果。</p>
+              <div class="index-result">
+                <section class="index-summary">
+                  <div class="index-summary-heading"><strong>{{ getTaskStatusText(taskResult.status) }}</strong><span>{{ taskResult.progress }}%</span></div>
+                  <el-progress :percentage="taskResult.progress" :show-text="false" />
+                  <div v-if="taskDetails.planned != null" class="index-counts">
+                    <span>计划 <b>{{ taskDetails.planned }}</b> 张</span>
+                    <span>已处理 <b>{{ taskDetails.processed ?? taskDetails.total ?? 0 }}</b> 张</span>
+                    <span>成功 <b>{{ taskDetails.succeeded ?? 0 }}</b> 张</span>
+                    <span>失败 <b>{{ taskDetails.failed ?? 0 }}</b> 张</span>
+                  </div>
+                  <p v-if="canControlTask(taskResult)" class="index-meta">暂停或停止会在当前处理阶段结束后生效，已保存的索引会保留。</p>
+                  <p v-if="taskDetails.stage" class="index-meta">当前：{{ taskDetails.stage }} · 照片 #{{ taskDetails.photoId }} {{ taskDetails.filename }}</p>
+                  <p v-if="taskDetails.updatedAt" class="index-meta">更新于 {{ formatDate(taskDetails.updatedAt) }}</p>
+                </section>
+                <section v-if="taskPhoto" class="index-result-section">
+                  <h3>照片识别结果</h3>
+                  <p class="index-filename">{{ taskPhoto.originalFilename || '#' + taskPhoto.id }}</p>
+                  <dl class="index-result-list">
+                    <div><dt>分类标签</dt><dd>{{ taskPhoto.tags.filter(tag => tag.source === 'AI').map(tag => tag.confidence == null ? tag.name : tag.name + ' (' + Math.round(tag.confidence * 100) + '%)').join('、') || '无' }}</dd></div>
+                    <div><dt>人脸与人物</dt><dd>{{ taskPhoto.faceCount ?? '—' }} 张人脸 · {{ taskPhoto.people.map(person => person.name || '未命名人物 #' + person.id).join('、') || '无已关联人物' }}</dd></div>
+                    <div><dt>基础描述</dt><dd>{{ taskPhoto.baseCaptionZh || taskPhoto.baseCaption || '无' }}</dd></div>
+                    <div><dt>高级描述</dt><dd>{{ taskPhoto.aiCaptionZh || taskPhoto.aiCaption || '无' }}</dd></div>
+                    <div><dt>详细描述</dt><dd>{{ taskPhoto.detailedCaption || '无' }}</dd></div>
+                    <div><dt>OCR 文字</dt><dd>{{ taskPhoto.ocrText || '无' }}</dd></div>
+                  </dl>
+                </section>
+                <details v-if="Object.keys(taskDetails.stages ?? {}).length" class="index-stages">
+                  <summary>索引阶段 <span>{{ Object.keys(taskDetails.stages).length }} 项</span></summary>
+                  <div class="index-stage-list">
+                    <div v-for="(status, key) in taskDetails.stages" :key="String(key)" class="index-stage">
+                      <span>{{ stageLabels[String(key)] ?? key }}</span>
+                      <span>{{ stageStatusLabels[String(status)] ?? status }}</span>
+                    </div>
+                  </div>
+                </details>
+              <p v-if="taskPhotoError">无法读取照片的识别结果。</p>
               <p v-if="taskDetails.error">错误：{{ taskDetails.error }}</p>
               <pre v-if="taskDetails.failures?.length" class="task-log-result">{{ JSON.stringify(taskDetails.failures, null, 2) }}</pre>
               <p v-if="taskDetails.failuresTruncated">仅显示前 100 条失败记录。</p>
+              </div>
             </template>
             <pre v-else class="task-log-result">{{ taskResult?.resultJson }}</pre>
           </el-dialog>
@@ -2879,6 +2894,31 @@ const systemStorageFolders = computed(() => [
 .task-log-status.running { background: rgba(10, 132, 255, 0.15); color: var(--accent); }
 .task-log-status.completed { background: rgba(48, 209, 88, 0.15); color: var(--success); }
 .task-log-status.failed { background: rgba(255, 69, 58, 0.15); color: var(--danger); }
+
+.index-result { max-height: 72vh; overflow-y: auto; display: grid; gap: 18px; padding: 2px 4px 8px; color: var(--text-primary); }
+.index-summary { padding: 16px; border-radius: 12px; background: var(--bg-tertiary); }
+.index-summary-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.index-summary-heading strong { font-size: 15px; }
+.index-summary-heading span { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.index-counts { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 13px; color: var(--text-secondary); font-size: 13px; }
+.index-counts b { color: var(--text-primary); }
+.index-meta { margin: 10px 0 0; color: var(--text-secondary); font-size: 13px; overflow-wrap: anywhere; }
+.index-result-section h3 { margin: 0; font-size: 15px; }
+.index-filename { margin: 5px 0 12px; color: var(--text-secondary); font-size: 13px; overflow-wrap: anywhere; }
+.index-result-list { margin: 0; border: 1px solid var(--separator); border-radius: 12px; overflow: hidden; }
+.index-result-list > div { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--separator); }
+.index-result-list > div:last-child { border-bottom: 0; }
+.index-result-list dt { color: var(--text-secondary); font-size: 13px; font-weight: 600; }
+.index-result-list dd { margin: 0; color: var(--text-primary); line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.index-stages { border: 1px solid var(--separator); border-radius: 12px; overflow: hidden; }
+.index-stages summary { cursor: pointer; padding: 12px 14px; font-weight: 600; }
+.index-stages summary span { margin-left: 8px; color: var(--text-secondary); font-size: 12px; font-weight: 400; }
+.index-stage-list { padding: 0 14px 8px; }
+.index-stage { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--separator); font-size: 13px; }
+.index-stage span:last-child { color: var(--text-secondary); }
+@media (max-width: 520px) {
+  .index-result-list > div { grid-template-columns: 1fr; gap: 4px; }
+}
 
 .task-log-result {
   font-size: 12px;
