@@ -17,6 +17,28 @@ import org.junit.jupiter.api.Test;
 
 class PhotoIndexingServiceTest {
     @Test
+    void plansMissingCaptionsForEverySelectedModel() {
+        var client = mock(AiServiceClient.class);
+        var photos = mock(PhotoRepository.class);
+        var models = new AiServiceClient.ModelOverview();
+        models.setModels(List.of(state("qwen_abliterated"), state("gemma_caption")));
+        when(client.modelStatus()).thenReturn(models);
+        when(photos.maxPhotoId()).thenReturn(20L);
+        when(photos.countPendingIndex(0, 20, false, false, false, false, false, false, false, false, false, true, true))
+                .thenReturn(3L);
+        var service = new PhotoIndexingService(client, photos, mock(AiTaskRepository.class),
+                mock(ProgressWebSocketHandler.class), mock(LocalStorageService.class), mock(SettingService.class),
+                mock(IndexResultService.class), new ObjectMapper());
+
+        var plan = service.planPendingPhotos(false, List.of("qwen_abliterated", "gemma_caption"));
+
+        assertThat(plan.total()).isEqualTo(3);
+        assertThat(plan.community()).isTrue();
+        assertThat(plan.gemma()).isTrue();
+        assertThat(plan.detailed()).isFalse();
+    }
+
+    @Test
     void selectedGemmaUsesItsPromptAndStoresSeparateCaption() throws Exception {
         var client = mock(AiServiceClient.class);
         var photos = mock(PhotoRepository.class);
@@ -301,9 +323,9 @@ class PhotoIndexingServiceTest {
         var task = new AiTask(); task.setId(7L); task.setType(AiTask.TaskType.INDEX);
         when(tasks.findById(7L)).thenReturn(Optional.of(task));
         var first = java.util.stream.LongStream.rangeClosed(1, 100).boxed().toList();
-        when(photos.pendingIndexIds(eq(0L), eq(101L), eq(false), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(first);
-        when(photos.pendingIndexIds(eq(100L), eq(101L), eq(false), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(List.of(101L));
-        when(photos.pendingIndexIds(eq(101L), eq(101L), eq(false), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(List.of());
+        when(photos.pendingIndexIds(eq(0L), eq(101L), eq(false), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(first);
+        when(photos.pendingIndexIds(eq(100L), eq(101L), eq(false), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(List.of(101L));
+        when(photos.pendingIndexIds(eq(101L), eq(101L), eq(false), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(List.of());
         var mapper = new ObjectMapper();
         var service = new PhotoIndexingService(client, photos, tasks, mock(ProgressWebSocketHandler.class),
                 mock(LocalStorageService.class), mock(SettingService.class), mock(IndexResultService.class), mapper);
@@ -313,7 +335,7 @@ class PhotoIndexingServiceTest {
         assertThat(result.get("failures").size()).isEqualTo(100);
         assertThat(result.get("failuresTruncated").asBoolean()).isTrue();
         assertThat(task.getProgress()).isEqualTo(100);
-        verify(photos, times(3)).pendingIndexIds(anyLong(), eq(101L), eq(false), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false),
+        verify(photos, times(3)).pendingIndexIds(anyLong(), eq(101L), eq(false), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false),
                 argThat(page -> page.getPageSize() == 100 && page.getOffset() == 0));
     }
 

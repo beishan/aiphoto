@@ -34,14 +34,15 @@ export const photoApi = {
   saveDetailedCaption(id: number, text: string) {
     return http.put<void>(`/photos/${id}/detailed-caption`, { text })
   },
-  indexSelected(ids: number[], advancedCaption = false, detailedCaption = false) {
-    return http.post<{ taskId: number; count: number }>('/photos/index-selected', { ids, advancedCaption, detailedCaption })
+  indexSelected(ids: number[], advancedCaption = false, detailedModels: string[] = []) {
+    return http.post<{ taskId: number; count: number }>('/photos/index-selected', { ids, advancedCaption, detailedModels })
   },
   indexStages(id: number, stages: string[]) {
     return http.post<{ taskId: number; count: number }>('/photos/index-selected', { ids: [id], stages })
   },
-  indexMissing(advancedCaption = false, detailedCaption = false) {
-    return http.post<{ taskId: number; count: number }>('/photos/index-all', undefined, { params: { advancedCaption, detailedCaption } })
+  indexMissing(advancedCaption = false, detailedModels: string[] = []) {
+    return http.post<{ taskId: number; count: number }>('/photos/index-all', undefined,
+      { params: { advancedCaption, detailedModels: detailedModels.length ? detailedModels.join(',') : undefined } })
   },
 
   browse(beforeId?: number, size = 40) {

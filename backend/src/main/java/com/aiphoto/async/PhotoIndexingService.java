@@ -108,7 +108,11 @@ public class PhotoIndexingService {
         }
     }
 
-    public record IndexPlan(long maxId, long total, boolean clipLarge, boolean clip, boolean faces, boolean tags, boolean caption, boolean ocr, boolean translation, boolean baseCaption, boolean detailed) {}
+    public record IndexPlan(long maxId, long total, boolean clipLarge, boolean clip, boolean faces, boolean tags, boolean caption, boolean ocr, boolean translation, boolean baseCaption, boolean detailed, boolean community, boolean gemma) {
+        public IndexPlan(long maxId, long total, boolean clipLarge, boolean clip, boolean faces, boolean tags, boolean caption, boolean ocr, boolean translation, boolean baseCaption, boolean detailed) {
+            this(maxId, total, clipLarge, clip, faces, tags, caption, ocr, translation, baseCaption, detailed, false, false);
+        }
+    }
 
     public void validateSelectedStages(List<String> stages) {
         var allowed = java.util.Set.of("clip", "clip_large", "insightface", "yolo", "ocr", "blip_base", "blip", "qwen_caption", "qwen_abliterated", "gemma_caption");
@@ -122,10 +126,18 @@ public class PhotoIndexingService {
     }
 
     public IndexPlan planPendingPhotos(boolean advancedCaption, boolean detailed) {
+        return planPendingPhotos(advancedCaption, detailed ? List.of("qwen_caption") : List.of());
+    }
+
+    public IndexPlan planPendingPhotos(boolean advancedCaption, List<String> detailedModels) {
         var models = aiServiceClient.modelStatus();
-        if (detailed && !models.enabled("qwen_caption")) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请先在模型管理启用 Qwen 详细描述模型");
+        validateDetailedModels(detailedModels);
+        if (detailedModels.stream().anyMatch(model -> !models.enabled(model))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "所选详细描述模型尚未启用");
         }
+        boolean detailed = detailedModels.contains("qwen_caption");
+        boolean community = detailedModels.contains("qwen_abliterated");
+        boolean gemma = detailedModels.contains("gemma_caption");
         long max = photoRepository.maxPhotoId();
         boolean clipLarge = models.enabled("clip_large");
         boolean clip = models.enabled("clip"), faces = models.enabled("insightface");
@@ -133,13 +145,19 @@ public class PhotoIndexingService {
         boolean baseCaption = models.enabled("blip_base");
         boolean ocr = models.enabled("ocr");
         boolean translation = models.enabled("translation");
-        long total = photoRepository.countPendingIndex(0, max, clipLarge, clip, faces, tags, caption, ocr, translation, baseCaption, detailed);
-        return new IndexPlan(max, total, clipLarge, clip, faces, tags, caption, ocr, translation, baseCaption, detailed);
+        long total = photoRepository.countPendingIndex(0, max, clipLarge, clip, faces, tags, caption, ocr, translation, baseCaption, detailed, community, gemma);
+        return new IndexPlan(max, total, clipLarge, clip, faces, tags, caption, ocr, translation, baseCaption, detailed, community, gemma);
+    }
+
+    public void validateDetailedModels(List<String> models) {
+        if (models == null || models.stream().anyMatch(model -> model == null || !List.of("qwen_caption", "qwen_abliterated", "gemma_caption").contains(model))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "详细描述模型无效");
+        }
     }
 
     @Async
     public void indexPendingPhotos(Long taskId, IndexPlan plan, Long userId) {
-        runIndex(taskId, null, userId, plan, plan.caption(), plan.detailed(), null);
+        runIndex(taskId, null, userId, plan, plan.caption(), plan.detailed(), null, List.of());
     }
 
     @Async
@@ -149,25 +167,30 @@ public class PhotoIndexingService {
 
     @Async
     public void indexPhotos(Long taskId, List<Long> photoIds, Long requestingUserId) {
-        runIndex(taskId, photoIds, requestingUserId, null, false, false, null);
+        runIndex(taskId, photoIds, requestingUserId, null, false, false, null, List.of());
     }
 
     @Async
     public void indexPhotos(Long taskId, List<Long> photoIds, Long userId, boolean advancedCaption) {
-        runIndex(taskId, photoIds, userId, null, advancedCaption, false, null);
+        runIndex(taskId, photoIds, userId, null, advancedCaption, false, null, List.of());
     }
 
     @Async
     public void indexPhotos(Long taskId, List<Long> photoIds, Long userId, boolean advancedCaption, boolean detailed) {
-        runIndex(taskId, photoIds, userId, null, advancedCaption, detailed, null);
+        runIndex(taskId, photoIds, userId, null, advancedCaption, detailed, null, List.of());
+    }
+
+    @Async
+    public void indexPhotosWithModels(Long taskId, List<Long> photoIds, Long userId, boolean advancedCaption, List<String> models) {
+        runIndex(taskId, photoIds, userId, null, advancedCaption, models.contains("qwen_caption"), null, models);
     }
 
     @Async
     public void indexSelectedStages(Long taskId, List<Long> photoIds, Long userId, List<String> selected) {
-        runIndex(taskId, photoIds, userId, null, selected.contains("blip"), selected.contains("qwen_caption"), selected);
+        runIndex(taskId, photoIds, userId, null, selected.contains("blip"), selected.contains("qwen_caption"), selected, List.of());
     }
 
-    private void runIndex(Long taskId, List<Long> photoIds, Long requestingUserId, IndexPlan plan, boolean advancedCaption, boolean detailed, List<String> selected) {
+    private void runIndex(Long taskId, List<Long> photoIds, Long requestingUserId, IndexPlan plan, boolean advancedCaption, boolean detailed, List<String> selected, List<String> detailedModels) {
         AiTask task = aiTaskRepository.findById(taskId).orElse(null);
         if (task == null) return;
         activeTasks.add(taskId);
@@ -190,7 +213,7 @@ public class PhotoIndexingService {
                 public boolean hasNext() {
                     if (!batch.hasNext()) {
                         batch = photoRepository.pendingIndexIds(cursor, plan.maxId(), plan.clipLarge(), plan.clip(), plan.faces(),
-                                plan.tags(), plan.caption(), plan.ocr(), plan.translation(), plan.baseCaption(), plan.detailed(), org.springframework.data.domain.PageRequest.of(0, 100)).iterator();
+                                plan.tags(), plan.caption(), plan.ocr(), plan.translation(), plan.baseCaption(), plan.detailed(), plan.community(), plan.gemma(), org.springframework.data.domain.PageRequest.of(0, 100)).iterator();
                     }
                     return batch.hasNext();
                 }
@@ -215,11 +238,11 @@ public class PhotoIndexingService {
                     stages.put("blip", advancedCaption
                             ? stageStatus(models.enabled("blip"), photo.isCaptionIndexed()) : "skipped");
                     if (detailed) stages.put("qwen_caption", stageStatus(true, photo.getDetailedCaption() != null));
-                    if (selected != null && selected.contains("qwen_abliterated")) {
-                        stages.put("qwen_abliterated", stageStatus(models.enabled("qwen_abliterated"), false));
+                    if ((selected != null && selected.contains("qwen_abliterated")) || detailedModels.contains("qwen_abliterated") || (plan != null && plan.community())) {
+                        stages.put("qwen_abliterated", stageStatus(models.enabled("qwen_abliterated"), selected == null && photo.getDetailedCaptionAbliterated() != null));
                     }
-                    if (selected != null && selected.contains("gemma_caption")) {
-                        stages.put("gemma_caption", stageStatus(models.enabled("gemma_caption"), false));
+                    if ((selected != null && selected.contains("gemma_caption")) || detailedModels.contains("gemma_caption") || (plan != null && plan.gemma())) {
+                        stages.put("gemma_caption", stageStatus(models.enabled("gemma_caption"), selected == null && photo.getDetailedCaptionGemma() != null));
                     }
                     if (models.enabled("translation")) {
                         stages.put("translation", stageStatus(true, photo.getAiCaptionZh() != null));

@@ -10,6 +10,7 @@ import { useMessage, useDialog } from '@/utils/feedback'
 import JustifiedPhotoGrid from '@/components/JustifiedPhotoGrid.vue'
 import PhotoViewer from '@/components/PhotoViewer.vue'
 import Uploader from '@/components/Uploader.vue'
+import DetailedModelSelect from '@/components/DetailedModelSelect.vue'
 
 const photoStore = usePhotoStore()
 const message = useMessage()
@@ -25,13 +26,13 @@ const selectMode = ref(false)
 const selectedIds = ref<Set<number>>(new Set())
 const indexingSelected = ref(false)
 const advancedCaption = ref(false)
-const detailedCaption = ref(false)
+const detailedModels = ref<string[]>([])
 
 async function indexSelectedPhotos() {
   if (!selectedIds.value.size || indexingSelected.value) return
   indexingSelected.value = true
   try {
-    const { data } = await photoApi.indexSelected([...selectedIds.value], advancedCaption.value, detailedCaption.value)
+    const { data } = await photoApi.indexSelected([...selectedIds.value], advancedCaption.value, detailedModels.value)
     message.success(`已提交 AI 索引任务 #${data.taskId}，共 ${data.count} 张，可在设置的任务与日志中查看`)
   } catch (error: any) {
     message.error(error?.response?.data?.message || '提交 AI 索引失败')
@@ -390,7 +391,7 @@ async function handleToggleFavorite(photoId: number) {
         </el-button>
         <span class="toolbar-title">已选择 {{ selectedIds.size }} 项</span>
         <el-checkbox v-model="advancedCaption" :disabled="indexingSelected" title="额外运行 BLIP-2">高级描述</el-checkbox>
-        <el-checkbox v-model="detailedCaption" :disabled="indexingSelected" title="使用本地 Qwen2.5-VL">详细描述</el-checkbox>
+        <DetailedModelSelect v-model="detailedModels" :disabled="indexingSelected" />
         <el-button :loading="indexingSelected" :disabled="!selectedIds.size" @click="indexSelectedPhotos">AI 索引</el-button>
         <div class="toolbar-actions">
           <el-button class="toolbar-btn text-btn" text @click="selectAll">全选</el-button>

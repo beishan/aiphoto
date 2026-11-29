@@ -297,8 +297,10 @@ public class PhotoController {
     @PostMapping("/index-all")
     public ResponseEntity<Map<String, Object>> indexAllPhotos(Authentication authentication,
             @RequestParam(defaultValue = "false") boolean advancedCaption,
-            @RequestParam(defaultValue = "false") boolean detailedCaption) {
-        var plan = photoIndexingService.planPendingPhotos(advancedCaption, detailedCaption);
+            @RequestParam(defaultValue = "false") boolean detailedCaption,
+            @RequestParam(required = false) List<String> detailedModels) {
+        List<String> models = detailedModels == null ? (detailedCaption ? List.of("qwen_caption") : List.of()) : detailedModels;
+        var plan = photoIndexingService.planPendingPhotos(advancedCaption, models);
         if (plan.total() == 0) {
             return ResponseEntity.ok(Map.of("taskId", 0, "count", 0, "message", "No photos to index"));
         }
@@ -307,7 +309,7 @@ public class PhotoController {
         AiTask aiTask = new AiTask();
         aiTask.setType(AiTask.TaskType.INDEX);
         aiTask.setPhotoIdsJson("[]");
-        aiTask.setRequestJson(writeIndexRequest(new IndexSelectedRequest(null, advancedCaption, detailedCaption, null)));
+        aiTask.setRequestJson(writeIndexRequest(new IndexSelectedRequest(null, advancedCaption, detailedCaption, null, models)));
         aiTask = aiTaskRepository.save(aiTask);
 
         photoIndexingService.indexPendingPhotos(aiTask.getId(), plan, getUserId(authentication));
@@ -325,6 +327,10 @@ public class PhotoController {
         }
         List<Long> ids = request.ids().stream().distinct().toList();
         if (request.stages() != null) photoIndexingService.validateSelectedStages(request.stages());
+        if (request.detailedModels() != null) {
+            photoIndexingService.validateDetailedModels(request.detailedModels());
+            if (!request.detailedModels().isEmpty()) photoIndexingService.validateSelectedStages(request.detailedModels());
+        }
         if (photoRepository.findAllById(ids).size() != ids.size()) {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.BAD_REQUEST, "部分照片不存在或已删除");
@@ -335,15 +341,21 @@ public class PhotoController {
         task.setPhotoIdsJson(ids.toString());
         task.setRequestJson(writeIndexRequest(request));
         task = aiTaskRepository.save(task);
-        if (request.stages() == null) {
-            photoIndexingService.indexPhotos(task.getId(), ids, userId, request.advancedCaption(), request.detailedCaption());
-        } else {
+        if (request.stages() != null) {
             photoIndexingService.indexSelectedStages(task.getId(), ids, userId, request.stages().stream().distinct().toList());
+        } else if (request.detailedModels() != null) {
+            photoIndexingService.indexPhotosWithModels(task.getId(), ids, userId, request.advancedCaption(), request.detailedModels());
+        } else {
+            photoIndexingService.indexPhotos(task.getId(), ids, userId, request.advancedCaption(), request.detailedCaption());
         }
         return ResponseEntity.ok(Map.of("taskId", task.getId(), "count", ids.size()));
     }
 
-    public record IndexSelectedRequest(List<Long> ids, boolean advancedCaption, boolean detailedCaption, List<String> stages) {}
+    public record IndexSelectedRequest(List<Long> ids, boolean advancedCaption, boolean detailedCaption, List<String> stages, List<String> detailedModels) {
+        public IndexSelectedRequest(List<Long> ids, boolean advancedCaption, boolean detailedCaption, List<String> stages) {
+            this(ids, advancedCaption, detailedCaption, stages, null);
+        }
+    }
 
     private String writeIndexRequest(IndexSelectedRequest request) {
         try {

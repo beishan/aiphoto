@@ -51,11 +51,17 @@ public class TaskController {
                 if (!selected.isEmpty()) request = new PhotoController.IndexSelectedRequest(ids, false, false, selected);
             }
             if (request.stages() != null) photoIndexingService.validateSelectedStages(request.stages());
+            if (request.detailedModels() != null) {
+                photoIndexingService.validateDetailedModels(request.detailedModels());
+                if (!request.detailedModels().isEmpty()) photoIndexingService.validateSelectedStages(request.detailedModels());
+            }
             Long userId = users.findByUsername(authentication.getName()).orElseThrow(
                     () -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户不存在")).getId();
             PhotoIndexingService.IndexPlan plan = null;
             if (ids.isEmpty()) {
-                plan = photoIndexingService.planPendingPhotos(request.advancedCaption(), request.detailedCaption());
+                plan = request.detailedModels() == null
+                        ? photoIndexingService.planPendingPhotos(request.advancedCaption(), request.detailedCaption())
+                        : photoIndexingService.planPendingPhotos(request.advancedCaption(), request.detailedModels());
                 if (plan.total() == 0) return java.util.Map.of("taskId", 0, "message", "没有需要补建的照片", "legacy", legacy);
             } else if (photos.findAllById(ids).size() != ids.size()) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "部分照片不存在或已删除");
@@ -67,6 +73,9 @@ public class TaskController {
             task = aiTaskRepository.save(task);
             if (plan != null) photoIndexingService.indexPendingPhotos(task.getId(), plan, userId);
             else if (request.stages() != null) photoIndexingService.indexSelectedStages(task.getId(), ids, userId, request.stages());
+            else if (request.detailedModels() != null) {
+                photoIndexingService.indexPhotosWithModels(task.getId(), ids, userId, request.advancedCaption(), request.detailedModels());
+            }
             else photoIndexingService.indexPhotos(task.getId(), ids, userId, request.advancedCaption(), request.detailedCaption());
             return java.util.Map.of("taskId", task.getId(), "legacy", legacy);
         } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {

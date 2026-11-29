@@ -20,6 +20,7 @@ import SystemMihomoNodesPanel from '@/components/SystemMihomoNodesPanel.vue'
 import StorageMigrationPanel from '@/components/StorageMigrationPanel.vue'
 import PhotoViewer from '@/components/PhotoViewer.vue'
 import CaptionPromptTest from '@/components/CaptionPromptTest.vue'
+import DetailedModelSelect from '@/components/DetailedModelSelect.vue'
 import { hideImages } from '@/composables/imageVisibility'
 import type { Photo } from '@/types'
 
@@ -936,7 +937,7 @@ function openTaskPhoto(index: number) {
 }
 const indexingSubmitting = ref(false)
 const advancedCaption = ref(false)
-const detailedCaption = ref(false)
+const detailedModels = ref<string[]>([])
 const indexingJob = ref<{ taskId: number; count: number } | null>(null)
 const indexingStatus = ref<AiTask | null>(null)
 const indexingChecked = ref(false)
@@ -961,7 +962,7 @@ async function indexMissingPhotos() {
   if (indexingSubmitting.value || indexingRunning.value) return
   indexingSubmitting.value = true
   try {
-    const { data } = await photoApi.indexMissing(advancedCaption.value, detailedCaption.value)
+    const { data } = await photoApi.indexMissing(advancedCaption.value, detailedModels.value)
     if (!indexingMounted) return
     indexingChecked.value = true
     indexingStatus.value = null
@@ -1622,7 +1623,7 @@ const systemStorageFolders = computed(() => [
             </div>
             <div class="ai-index-actions">
               <el-checkbox v-model="advancedCaption" :disabled="indexingRunning || indexingSubmitting" title="额外运行 BLIP-2">高级描述</el-checkbox>
-              <el-checkbox v-model="detailedCaption" :disabled="indexingRunning || indexingSubmitting" title="使用本地 Qwen2.5-VL">详细描述</el-checkbox>
+              <DetailedModelSelect v-model="detailedModels" :disabled="indexingRunning || indexingSubmitting" />
               <el-button type="primary" :loading="indexingSubmitting" :disabled="indexingRunning" @click="indexMissingPhotos">
                 {{ indexingRunning ? '正在补建索引' : '补建 AI 索引' }}
               </el-button>
