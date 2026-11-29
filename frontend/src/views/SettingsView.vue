@@ -16,6 +16,7 @@ import ThemeSettingsPanel from '@/components/ThemeSettingsPanel.vue'
 import SiteFaviconSettingsPanel from '@/components/SiteFaviconSettingsPanel.vue'
 import CrawlerDisplaySettingsPanel from '@/components/CrawlerDisplaySettingsPanel.vue'
 import CrawlerSettingsPanel from '@/components/CrawlerSettingsPanel.vue'
+import SystemMihomoNodesPanel from '@/components/SystemMihomoNodesPanel.vue'
 import StorageMigrationPanel from '@/components/StorageMigrationPanel.vue'
 
 const settingStore = useSettingStore()
@@ -352,11 +353,13 @@ const models = ref<ModelStatus[]>([])
 const modelLoading = ref(false)
 const modelViewMode = ref<'local' | 'online' | 'downloads'>('local')
 const modelDownloadProxyId = ref(0)
-const modelDownloadProxyOptions = ref<{ id: number; name: string; type: string }[]>([])
+const modelDownloadProxyOptions = ref<Awaited<ReturnType<typeof settingApi.getModelDownloadProxy>>['data']['options']>([])
 const modelNodeGroups = ref<Awaited<ReturnType<typeof settingApi.getMihomoGroups>>['data']>([])
 const modelNodeGroupId = ref(0)
 const modelDownloadNode = ref('')
-const modelMihomo = computed(() => modelDownloadProxyOptions.value.some(option => option.id === modelDownloadProxyId.value && option.type === 'MIHOMO'))
+const modelMihomo = computed(() => modelDownloadProxyOptions.value.find(option => option.id === modelDownloadProxyId.value && option.type === 'MIHOMO'))
+const modelNodeManagerOpen = ref(false)
+const modelNodeGroupsError = ref(false)
 const modelNodeGroup = computed(() => modelNodeGroups.value.find(group => group.id === modelNodeGroupId.value))
 const modelDownloadProxyLoading = ref(false)
 const modelDownloadProxyReady = ref(false)
@@ -373,7 +376,14 @@ async function loadModelDownloadProxy() {
     modelDownloadNode.value = data.node ?? ''
     modelDownloadProxyReady.value = true
     modelNodeGroups.value = []
-    if (modelMihomo.value) modelNodeGroups.value = (await settingApi.getMihomoGroups(modelDownloadProxyId.value)).data
+    modelNodeGroupsError.value = false
+    if (modelMihomo.value) {
+      try {
+        modelNodeGroups.value = (await settingApi.getMihomoGroups(modelMihomo.value.id)).data
+      } catch {
+        modelNodeGroupsError.value = true
+      }
+    }
   } catch {
     message.error('加载模型下载代理配置失败')
   } finally {
@@ -1209,28 +1219,38 @@ const systemStorageFolders = computed(() => [
                   :value="modelDownloadProxyId"
                   disabled
                 />
-                <el-option v-for="option in modelDownloadProxyOptions" :key="option.id" :label="option.name" :value="option.id" />
+                <el-option v-for="option in modelDownloadProxyOptions" :key="option.id" :label="`${option.name} · ${option.type || 'HTTP'}`" :value="option.id" />
               </el-select>
               <el-button link type="primary" @click="activeSection = 'proxy'">系统代理配置</el-button>
               <template v-if="modelMihomo">
-                <p class="info-label">选择模型下载专用节点组。自动模式在连接失败时按组内顺序切换。</p>
+                <p class="info-label">选择模型下载专用节点组后，可以自动切换或固定使用一个节点。</p>
                 <el-space wrap>
-                  <el-select aria-label="模型下载节点组" :model-value="modelNodeGroupId"
+                  <span>节点组</span>
+                  <el-select aria-label="模型下载节点组" :model-value="modelNodeGroupId" placeholder="选择节点组"
                     :disabled="modelDownloadProxyLoading || modelDownloadProxySaving" style="width: 220px"
                     @change="(value: number) => saveModelDownloadProxy(modelDownloadProxyId, value)">
                     <el-option label="沿用 Mihomo 当前规则" :value="0" />
                     <el-option v-if="modelNodeGroupId && !modelNodeGroup" label="已选节点组不可用" :value="modelNodeGroupId" disabled />
                     <el-option v-for="group in modelNodeGroups" :key="group.id" :label="group.name" :value="group.id" />
                   </el-select>
-                  <el-select v-if="modelNodeGroup" aria-label="模型下载节点" :model-value="modelDownloadNode"
-                    :disabled="modelDownloadProxyLoading || modelDownloadProxySaving" style="width: 240px"
+                  <el-button @click="modelNodeManagerOpen = true">管理节点组</el-button>
+                  <span>下载节点</span>
+                  <el-select aria-label="模型下载节点" :model-value="modelNodeGroup ? modelDownloadNode : undefined"
+                    placeholder="请先选择节点组" :disabled="!modelNodeGroup || modelDownloadProxyLoading || modelDownloadProxySaving" style="width: 240px"
                     @change="(value: string) => saveModelDownloadProxy(modelDownloadProxyId, modelNodeGroupId, value)">
                     <el-option label="自动切换节点" value="" />
-                    <el-option v-if="modelDownloadNode && !modelNodeGroup.nodes.includes(modelDownloadNode)"
+                    <el-option v-if="modelDownloadNode && !modelNodeGroup?.nodes.includes(modelDownloadNode)"
                       label="已选节点不可用" :value="modelDownloadNode" disabled />
-                    <el-option v-for="node in modelNodeGroup.nodes" :key="node" :label="node" :value="node" />
+                    <el-option v-for="node in modelNodeGroup?.nodes" :key="node" :label="node" :value="node" />
                   </el-select>
                 </el-space>
+                <p v-if="modelNodeGroupsError" class="download-error-msg">节点组加载失败。<el-button link @click="loadModelDownloadProxy">重试加载</el-button></p>
+                <p v-else-if="!modelDownloadProxyLoading && !modelNodeGroups.length" class="info-label">此代理还没有保存的节点组。点击「管理节点组」新增，再回到这里选择。</p>
+                <p v-else-if="!modelNodeGroupId" class="info-label">当前使用 Mihomo 规则。选中节点组后才会由下载任务切换节点。</p>
+                <el-dialog v-model="modelNodeManagerOpen" append-to-body destroy-on-close title="模型下载代理节点组"
+                  width="min(960px, 96vw)" @closed="loadModelDownloadProxy">
+                  <SystemMihomoNodesPanel :key="modelMihomo.id" :proxy="modelMihomo" />
+                </el-dialog>
               </template>
             </div>
             <div v-if="onlineCapability" class="model-catalog-link">
@@ -1311,6 +1331,15 @@ const systemStorageFolders = computed(() => [
                 <span v-if="task.activeNode">Mihomo 节点 {{ task.activeNode }}</span>
               </div>
               <div v-if="task.errorMessage" class="download-error-msg">{{ task.errorMessage }}</div>
+              <details v-if="task.nodeEvents?.length" open>
+                <summary>节点尝试记录</summary>
+                <ul>
+                  <li v-for="(event, index) in task.nodeEvents" :key="index">
+                    {{ event.node }} · {{ { SELECTING: '正在选择', SELECTED: '已选择，开始下载', FAILED: '失败' }[event.status] }}
+                    <span v-if="event.message"> · {{ event.message }}</span>
+                  </li>
+                </ul>
+              </details>
               <div class="download-task-actions">
                 <el-button link v-if="task.status === 'DOWNLOADING' || task.status === 'PENDING'" class="ep-control action-link" @click="pauseDownload(task.taskId)">暂停</el-button>
                 <el-button link v-if="task.status === 'PAUSED'" class="ep-control action-link" @click="resumeDownload(task.taskId)">继续</el-button>

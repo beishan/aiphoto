@@ -48,6 +48,7 @@ class ModelDownloadProxyServiceTest {
         var service = new ModelDownloadProxyService(settings, proxies, mock(CrawlerSecretService.class),
                 groups, mock(CrawlerExecutorRepository.class), mock(MihomoApiClient.class), new ObjectMapper());
         var attempted = new ArrayList<String>();
+        var events = new ArrayList<ModelDownloadProxyService.NodeEvent>();
         ModelDownloadProxyService.Transfer transfer = (client, node) -> {
             attempted.add(node);
             if ("first".equals(node)) {
@@ -56,10 +57,12 @@ class ModelDownloadProxyServiceTest {
             return 42;
         };
         if (fixedNode == null) {
-            assertEquals(42L, service.download(null, transfer));
+            assertEquals(42L, service.download(null, events::add, transfer));
             assertEquals(List.of("first", "second"), attempted);
+            assertEquals(List.of("SELECTING", "SELECTED", "FAILED", "SELECTING", "SELECTED"),
+                    events.stream().map(ModelDownloadProxyService.NodeEvent::status).toList());
         } else {
-            assertThrows(IOException.class, () -> service.download(null, transfer));
+            assertThrows(IOException.class, () -> service.download(null, events::add, transfer));
             assertEquals(List.of("first"), attempted);
         }
     }

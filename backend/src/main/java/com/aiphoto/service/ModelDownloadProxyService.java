@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,7 +34,8 @@ public class ModelDownloadProxyService {
 
     public Configuration getConfiguration() {
         var options = proxies.findByEnabledTrueOrderByPriorityAscIdAsc().stream()
-                .map(proxy -> new Option(proxy.getId(), proxy.getName(), proxy.getProxyType()))
+                .map(proxy -> new Option(proxy.getId(), proxy.getName(), proxy.getProxyType(),
+                        proxy.getHost(), proxy.getPort()))
                 .toList();
         var setting = currentSettings();
         return new Configuration(setting.getModelDownloadProxyId(), setting.getModelDownloadNodeGroupId(),
@@ -67,7 +69,9 @@ public class ModelDownloadProxyService {
         long download(HttpClient client, String node) throws Exception;
     }
 
-    long download(HttpClient fallback, Transfer transfer) throws Exception {
+    record NodeEvent(String node, String status, String message) {}
+
+    long download(HttpClient fallback, Consumer<NodeEvent> onNodeEvent, Transfer transfer) throws Exception {
         var config = currentSettings();
         if (config.getModelDownloadProxyId() == null) return transfer.download(fallback, null);
         var proxy = requireEnabled(config.getModelDownloadProxyId());
@@ -88,18 +92,22 @@ public class ModelDownloadProxyService {
             Exception lastError = null;
             String secret = secrets.decrypt(proxy.getSecretCiphertext());
             for (String node : candidates) {
+                onNodeEvent.accept(new NodeEvent(node, "SELECTING", null));
                 try {
                     mihomo.select(proxy.getControllerUrl(), secret, group.getControlGroup(), node);
                 } catch (InterruptedException exception) {
                     throw exception;
                 } catch (Exception exception) {
                     lastError = exception;
+                    onNodeEvent.accept(new NodeEvent(node, "FAILED", exception.getMessage()));
                     continue;
                 }
+                onNodeEvent.accept(new NodeEvent(node, "SELECTED", null));
                 try (var client = httpClient(proxy, group.getHost(), group.getPort())) {
                     return transfer.download(client, node);
                 } catch (ModelDownloadService.RetryableDownloadException exception) {
                     lastError = exception;
+                    onNodeEvent.accept(new NodeEvent(node, "FAILED", exception.getMessage()));
                 }
             }
             throw new IOException("Mihomo 节点尝试失败（" + candidates.size() + " 个）："
@@ -142,6 +150,6 @@ public class ModelDownloadProxyService {
                 .orElseThrow(() -> new IllegalArgumentException("模型下载代理不可用，请选择已启用的系统代理"));
     }
 
-    public record Option(Long id, String name, String type) {}
+    public record Option(Long id, String name, String type, String host, int port) {}
     public record Configuration(Long proxyId, Long nodeGroupId, String node, List<Option> options) {}
 }

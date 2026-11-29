@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -173,6 +174,7 @@ public class ModelDownloadService {
         private volatile DownloadStatus status;
         private volatile String errorMessage;
         private volatile String activeNode;
+        private volatile List<ModelDownloadProxyService.NodeEvent> nodeEvents = List.of();
         private LocalDateTime startTime;
         private LocalDateTime endTime;
         private transient volatile boolean cancelled;
@@ -443,7 +445,13 @@ public class ModelDownloadService {
                 task.setRestart(false);
                 var files = modelCatalogService.getDownloadFiles(task.getModelId());
                 if (restart && files.isEmpty()) Files.deleteIfExists(partial(task));
-                long actual = proxyService.download(httpClient, (client, node) -> {
+                task.setActiveNode(null);
+                task.setNodeEvents(List.of());
+                long actual = proxyService.download(httpClient, event -> {
+                    var events = new ArrayList<>(task.getNodeEvents());
+                    events.add(event);
+                    task.setNodeEvents(List.copyOf(events));
+                }, (client, node) -> {
                     if (task.isCancelled() || task.isPaused()) return 0;
                     task.setActiveNode(node);
                     return files.isEmpty() ? downloadFile(task, partial(task), task.getUrl(), client, 0, 0, false)

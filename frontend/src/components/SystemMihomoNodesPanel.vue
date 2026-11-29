@@ -311,7 +311,7 @@ import { computed, onMounted, ref, useSlots } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { settingApi, type CrawlerProxy, type MihomoNodeGroup as SavedGroup, type MihomoProxyNode } from '@/api/settingApi'
 import { parseProxyAddress, formatProxyAddress } from '@/utils/proxyAddress'
-const props = defineProps<{ proxy: CrawlerProxy }>()
+const props = defineProps<{ proxy: Pick<CrawlerProxy, 'id' | 'host' | 'port'> }>()
 interface MihomoNode { name: string; type: string; alive?: boolean; delay?: number; checkedAt?: string }
 interface MihomoCatalog { groups: { name: string; nodes: string[] }[]; nodes: MihomoNode[] }
 interface MihomoNodeGroupPayload { name: string; controlGroup: string; proxyUrl: string; nodes: string[] }

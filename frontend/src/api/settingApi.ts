@@ -66,6 +66,7 @@ export interface DownloadTask {
   status: DownloadStatus
   errorMessage: string | null
   activeNode?: string | null
+  nodeEvents?: { node: string; status: 'SELECTING' | 'SELECTED' | 'FAILED'; message: string | null }[]
   startTime: string | null
   endTime: string | null
 }
@@ -212,7 +213,7 @@ export const settingApi = {
   },
 
   getModelDownloadProxy() {
-    return http.get<{ proxyId: number | null; nodeGroupId: number | null; node: string | null; options: { id: number; name: string; type: string }[] }>('/settings/models/download-proxy')
+    return http.get<{ proxyId: number | null; nodeGroupId: number | null; node: string | null; options: { id: number; name: string; type: string; host: string; port: number }[] }>('/settings/models/download-proxy')
   },
 
   setModelDownloadProxy(proxyId: number | null, nodeGroupId: number | null, node: string | null) {

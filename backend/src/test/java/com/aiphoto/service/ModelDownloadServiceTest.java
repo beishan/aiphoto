@@ -115,8 +115,8 @@ class ModelDownloadServiceTest {
         List<Runnable> queue = new ArrayList<>();
         var artifacts = mock(ModelArtifactService.class);
         var proxy = mock(ModelDownloadProxyService.class);
-        when(proxy.download(any(), any())).thenAnswer(call ->
-                call.<ModelDownloadProxyService.Transfer>getArgument(1).download(call.getArgument(0), null));
+        when(proxy.download(any(), any(), any())).thenAnswer(call ->
+                call.<ModelDownloadProxyService.Transfer>getArgument(2).download(call.getArgument(0), null));
         var service = new ModelDownloadService(catalog, management, artifacts, queue::add, "", proxy);
         var requests = new java.util.concurrent.CopyOnWriteArrayList<String>();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
