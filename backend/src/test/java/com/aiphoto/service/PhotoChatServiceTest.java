@@ -19,6 +19,37 @@ import org.junit.jupiter.api.Test;
 
 class PhotoChatServiceTest {
     @Test
+    void exposesAiServiceErrorDuringModelTest() throws Exception {
+        var photos = mock(PhotoRepository.class);
+        var storage = mock(LocalStorageService.class);
+        var ai = mock(AiServiceClient.class);
+        var photo = new Photo();
+        photo.setFilePath("photo.jpg");
+        photo.setOriginalFilename("photo.jpg");
+        var state = new AiServiceClient.ModelState();
+        state.setName("qwen_caption");
+        state.setEnabled(true);
+        var overview = new AiServiceClient.ModelOverview();
+        overview.setModels(List.of(state));
+        byte[] bytes = {1};
+        when(photos.findById(1L)).thenReturn(Optional.of(photo));
+        when(storage.downloadBytes("photo.jpg")).thenReturn(bytes);
+        when(ai.modelStatus()).thenReturn(overview);
+        var error = org.springframework.web.client.HttpServerErrorException.create(
+                org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR, "error",
+                org.springframework.http.HttpHeaders.EMPTY,
+                "{\"detail\":\"GPU memory exhausted\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                java.nio.charset.StandardCharsets.UTF_8);
+        when(ai.detailedCaption(bytes, "photo.jpg", "describe")).thenThrow(error);
+        var service = new PhotoChatService(photos, storage, ai, mock(IndexResultService.class), new ObjectMapper());
+
+        var failure = org.junit.jupiter.api.Assertions.assertThrows(
+                org.springframework.web.server.ResponseStatusException.class,
+                () -> service.testCaption(1L, "qwen_caption", "describe"));
+        assertEquals("GPU memory exhausted", failure.getReason());
+    }
+
+    @Test
     void testsObjectDetectionWithoutModifyingPhoto() throws Exception {
         var photos = mock(PhotoRepository.class);
         var storage = mock(LocalStorageService.class);

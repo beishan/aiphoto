@@ -105,7 +105,13 @@ async function runTest() {
         result.text = (await photoApi.testCaption(result.photo.id, activeRound.model, text)).data.caption
         result.status = 'completed'
       } catch (error: any) {
-        result.text = error.response?.data?.message || '识别失败，请检查模型状态或服务日志'
+        const status = error.response?.status
+        const serverMessage = error.response?.data?.message || error.response?.data?.detail
+        if (typeof serverMessage === 'string' && serverMessage.trim()) result.text = serverMessage
+        else if (error.code === 'ECONNABORTED') result.text = '等待识别结果超时，请检查 AI 服务日志'
+        else if (status === 502 || status === 503 || status === 504) result.text = `AI 服务暂不可用或响应超时（HTTP ${status}），请检查容器状态和日志`
+        else if (status) result.text = `识别请求失败（HTTP ${status}），请检查服务日志`
+        else result.text = '无法连接服务，请检查网络和服务状态'
         result.status = 'failed'
       }
     }

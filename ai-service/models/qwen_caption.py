@@ -59,5 +59,12 @@ class QwenCaptionModel:
         diagnostics = result.stderr.decode("utf-8", errors="replace")
         if result.returncode:
             logger.error("llama.cpp exited with code %s: %s", result.returncode, diagnostics[-4000:])
+            lower = diagnostics.lower()
+            if "out of memory" in lower or "cudaerroroutofmemory" in lower:
+                raise RuntimeError("GPU 显存不足，请关闭其他模型或选择 CPU")
+            if "no cuda-capable device" in lower or "cuda driver" in lower:
+                raise RuntimeError("CUDA 设备不可用，请检查 GPU 和容器配置")
+            if "failed to load model" in lower or "error loading model" in lower:
+                raise RuntimeError("模型权重加载失败，请检查模型文件和 AI 服务日志")
             raise RuntimeError("Qwen 模型运行失败，请查看 AI 服务日志")
         return result.stdout.decode("utf-8", errors="replace").strip()

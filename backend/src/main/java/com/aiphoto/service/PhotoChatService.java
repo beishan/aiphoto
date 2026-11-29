@@ -10,6 +10,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.ResourceAccessException;
 
 @Service
 @RequiredArgsConstructor
@@ -23,6 +25,25 @@ public class PhotoChatService {
     public record Message(String role, String content) {}
 
     public String testCaption(Long id, String model, String prompt) throws Exception {
+        try {
+            return runCaptionTest(id, model, prompt);
+        } catch (HttpStatusCodeException exception) {
+            String detail = "AI 服务返回 HTTP " + exception.getStatusCode().value();
+            try {
+                var value = mapper.readTree(exception.getResponseBodyAsString()).path("detail");
+                if (value.isTextual() && !value.asText().isBlank()) detail = value.asText();
+            } catch (Exception ignored) {
+                // Some proxies return HTML rather than the AI service error.
+            }
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, detail, exception);
+        } catch (ResourceAccessException exception) {
+            boolean timeout = exception.getCause() instanceof java.net.SocketTimeoutException;
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    timeout ? "等待 AI 服务响应超时，请查看 AI 服务日志" : "无法连接 AI 服务，请检查容器状态", exception);
+        }
+    }
+
+    private String runCaptionTest(Long id, String model, String prompt) throws Exception {
         if (model == null || !List.of("qwen_caption", "qwen_abliterated", "gemma_caption", "blip", "blip_base", "ocr", "yolo", "insightface", "clip", "clip_large").contains(model)
                 || prompt == null || prompt.length() > 2000
                 || (prompt.isBlank() && List.of("qwen_caption", "qwen_abliterated", "gemma_caption").contains(model))) {
