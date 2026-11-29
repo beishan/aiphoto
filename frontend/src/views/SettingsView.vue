@@ -813,6 +813,9 @@ let taskRequest = 0
 const taskResult = ref<AiTask | null>(null)
 const taskResultVisible = ref(false)
 let taskDetailTimer: ReturnType<typeof setTimeout> | undefined
+let taskListTimer: ReturnType<typeof setTimeout> | undefined
+let taskListGeneration = 0
+const taskDetailRefresh = ref(0)
 const taskDetails = computed(() => {
   try { return JSON.parse(taskResult.value?.resultJson || '{}') }
   catch { return {} }
@@ -852,7 +855,7 @@ const resultPhotoId = computed(() => {
     return Array.isArray(ids) && ids.length === 1 && Number.isSafeInteger(ids[0]) ? ids[0] : null
   } catch { return null }
 })
-watch([resultPhotoId, taskResultVisible, () => taskResult.value?.resultJson, () => taskResult.value?.status], async ([id, visible], _previous, onCleanup) => {
+watch([resultPhotoId, taskResultVisible, taskDetailRefresh], async ([id, visible], _previous, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
   if (!visible || taskPhoto.value?.id !== id) taskPhoto.value = null
@@ -941,6 +944,7 @@ async function refreshTaskResult() {
     const { data } = await taskApi.get(id)
     if (!taskResultVisible.value || taskResult.value?.id !== id) return
     taskResult.value = data
+    taskDetailRefresh.value++
   } catch { /* Retry on the next refresh. */ }
   if (taskResultVisible.value && taskResult.value?.id === id &&
       ['RUNNING', 'PENDING', 'PAUSED'].includes(taskResult.value.status)) {
@@ -958,27 +962,45 @@ function closeTaskResult() {
   clearTimeout(taskDetailTimer)
   taskResult.value = null
 }
-onUnmounted(() => clearTimeout(taskDetailTimer))
+onUnmounted(() => {
+  clearTimeout(taskDetailTimer)
+  clearTimeout(taskListTimer)
+  taskListGeneration++
+})
 
-async function loadTasks() {
+async function loadTasks(silent = false) {
   const request = ++taskRequest
-  taskLoading.value = true
+  if (!silent) taskLoading.value = true
   try {
     const { data } = await taskApi.list(taskPage.value - 1, taskPageSize.value, taskFilter.value)
     if (request !== taskRequest) return
     if (data.totalPages > 0 && taskPage.value > data.totalPages) {
       taskPage.value = data.totalPages
-      void loadTasks()
+      void loadTasks(silent)
       return
     }
     tasks.value = data.content
     taskTotal.value = data.totalElements
   } catch {
-    if (request === taskRequest) message.error('加载任务列表失败')
+    if (request === taskRequest && !silent) message.error('加载任务列表失败')
   } finally {
     if (request === taskRequest) taskLoading.value = false
   }
 }
+
+async function pollTaskList(generation: number) {
+  if (activeSection.value !== 'tasks' || generation !== taskListGeneration) return
+  await loadTasks(true)
+  if (activeSection.value === 'tasks' && generation === taskListGeneration) {
+    taskListTimer = setTimeout(() => pollTaskList(generation), 3000)
+  }
+}
+
+watch(activeSection, section => {
+  clearTimeout(taskListTimer)
+  const generation = ++taskListGeneration
+  if (section === 'tasks') void pollTaskList(generation)
+})
 
 watch(taskFilter, () => {
   taskPage.value = 1
