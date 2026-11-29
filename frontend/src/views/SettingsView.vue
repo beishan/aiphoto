@@ -408,6 +408,7 @@ const modelLabels: Record<ModelName, string> = {
   yolo: 'YOLO 目标检测模型',
   blip: 'BLIP-2 图片描述模型',
   ocr: 'Tesseract 文字识别模型',
+  translation: 'OPUS-MT 图片描述翻译',
 }
 
 const typeToAiName = computed(() => Object.fromEntries(modelCatalog.value.map(item => [item.key, item.modelName])))
@@ -767,11 +768,11 @@ const taskDetails = computed(() => {
 })
 const stageLabels: Record<string, string> = {
   storage: '读取照片', clip: '语义向量', insightface: '人脸与人物',
-  yolo: '物体与分类', ocr: 'OCR 文字', blip: '图片描述',
+  yolo: '物体与分类', ocr: 'OCR 文字', blip: '图片描述', translation: '描述翻译',
 }
 const stageStatusLabels: Record<string, string> = {
   pending: '等待处理', running: '处理中', completed: '本次完成',
-  failed: '失败', existing: '已有索引', disabled: '模型未启用',
+  failed: '失败', existing: '已有索引', disabled: '模型未启用', skipped: '无需处理',
 }
 const taskPhoto = ref<Awaited<ReturnType<typeof photoApi.getDetail>>['data'] | null>(null)
 const taskPhotoError = ref(false)
@@ -1445,7 +1446,7 @@ const systemStorageFolders = computed(() => [
                 <p><strong>照片已保存的识别结果</strong> · {{ taskPhoto.originalFilename || '#' + taskPhoto.id }}</p>
                 <p>分类标签：{{ taskPhoto.tags.filter(tag => tag.source === 'AI').map(tag => tag.confidence == null ? tag.name : tag.name + ' (' + Math.round(tag.confidence * 100) + '%)').join('、') || '无' }}</p>
                 <p>人脸：{{ taskPhoto.faceCount ?? '—' }} 张。人物：{{ taskPhoto.people.map(person => person.name || '未命名人物 #' + person.id).join('、') || '无已关联人物' }}</p>
-                <p style="overflow-wrap: anywhere">图片描述：{{ taskPhoto.aiCaption || '无' }}</p>
+                <p style="overflow-wrap: anywhere">图片描述：{{ taskPhoto.aiCaptionZh || taskPhoto.aiCaption || '无' }}</p>
                 <p style="white-space: pre-wrap; overflow-wrap: anywhere">OCR 文字：{{ taskPhoto.ocrText || '无' }}</p>
               </div>
               <p v-else-if="taskPhotoError">无法读取照片的识别结果。</p>

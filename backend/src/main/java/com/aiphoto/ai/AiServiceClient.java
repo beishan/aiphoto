@@ -183,6 +183,12 @@ public class AiServiceClient {
         }
     }
 
+    public String translateCaption(String caption) {
+        var response = restTemplate.postForObject(aiServiceUrl + "/ai/translate-caption",
+                Map.of("text", caption), CaptionResponse.class);
+        return response == null ? null : response.getCaption();
+    }
+
     public OcrResponse recognizeText(byte[] data, String filename) {
         return postImage("/ai/ocr", data, filename, OcrResponse.class);
     }

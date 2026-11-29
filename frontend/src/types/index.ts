@@ -7,6 +7,7 @@ export interface Photo {
   rating: number | null
   note: string | null
   aiCaption: string | null
+  aiCaptionZh?: string | null
   ocrText?: string | null
   completedAiIndexes?: number | null
   width: number | null

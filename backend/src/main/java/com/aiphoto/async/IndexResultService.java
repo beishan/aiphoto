@@ -154,6 +154,16 @@ public class IndexResultService {
         photoRepository.save(photo);
     }
 
+    @Transactional
+    public void saveCaptionTranslation(Long photoId, String caption, String translation) {
+        if (translation == null || translation.isBlank()) throw new IllegalArgumentException("图片描述翻译为空");
+        Photo photo = locked(photoId);
+        if (caption.equals(photo.getAiCaption()) && photo.getAiCaptionZh() == null) {
+            photo.setAiCaptionZh(translation);
+            photoRepository.save(photo);
+        }
+    }
+
     private Photo locked(Long id) {
         return photoRepository.findForIndexing(id)
                 .orElseThrow(() -> new IllegalArgumentException("照片不存在或已删除"));

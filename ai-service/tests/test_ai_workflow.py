@@ -99,7 +99,7 @@ class ModelAndApiTests(unittest.TestCase):
         torch.cuda = types.SimpleNamespace(is_available=lambda: False, empty_cache=lambda: None)
         doubles = {"torch": torch}
         for name, model_class in (("clip", "CLIPModel"), ("insightface", "InsightFaceModel"),
-                                  ("yolo", "YOLOModel"), ("blip", "BLIPModel"), ("ocr", "OCRModel")):
+                                  ("yolo", "YOLOModel"), ("blip", "BLIPModel"), ("ocr", "OCRModel"), ("translation", "TranslationModel")):
             module = types.ModuleType(f"models.{name}_model")
             setattr(module, model_class, Mock(return_value=Mock()))
             doubles[module.__name__] = module
@@ -121,7 +121,7 @@ class ModelAndApiTests(unittest.TestCase):
     def setUp(self):
         self.manager = self.manager_module.ModelManager()
         self.manager.config = {name: {"enabled": False, "path": name}
-                               for name in ("clip", "insightface", "yolo", "blip", "ocr")}
+                               for name in ("clip", "insightface", "yolo", "blip", "ocr", "translation")}
         self.api.model_manager = self.manager
 
     def test_failed_activation_keeps_previous_configuration(self):

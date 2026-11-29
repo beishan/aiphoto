@@ -45,6 +45,9 @@ public class Photo {
     private String aiCaption;
 
     @Column(columnDefinition = "TEXT")
+    private String aiCaptionZh;
+
+    @Column(columnDefinition = "TEXT")
     private String ocrText;
 
     /**

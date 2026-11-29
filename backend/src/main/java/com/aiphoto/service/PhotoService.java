@@ -180,6 +180,7 @@ public class PhotoService {
         dto.setRating(photo.getRating());
         dto.setNote(photo.getNote());
         dto.setAiCaption(photo.getAiCaption());
+        dto.setAiCaptionZh(photo.getAiCaptionZh());
         dto.setWidth(photo.getWidth());
         dto.setHeight(photo.getHeight());
         dto.setFileSize(photo.getFileSize());
@@ -557,6 +558,7 @@ public class PhotoService {
         dto.setRating(photo.getRating());
         dto.setNote(photo.getNote());
         dto.setAiCaption(photo.getAiCaption());
+        dto.setAiCaptionZh(photo.getAiCaptionZh());
         dto.setWidth(photo.getWidth());
         dto.setHeight(photo.getHeight());
         dto.setFileSize(photo.getFileSize());

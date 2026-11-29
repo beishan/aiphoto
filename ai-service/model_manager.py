@@ -16,13 +16,14 @@ import torch
 
 from models.blip_model import BLIPModel
 from models.ocr_model import OCRModel
+from models.translation_model import TranslationModel
 from models.clip_model import CLIPModel
 from models.insightface_model import InsightFaceModel
 from models.yolo_model import YOLOModel
 
 logger = logging.getLogger(__name__)
 
-MODEL_TYPES = ("clip", "insightface", "yolo", "blip", "ocr")
+MODEL_TYPES = ("clip", "insightface", "yolo", "blip", "ocr", "translation")
 
 
 class ModelManager:
@@ -85,6 +86,7 @@ class ModelManager:
             "insightface": {"enabled": True, "path": "insightface/models/buffalo_l"},
             "yolo": {"enabled": True, "path": "ultralytics/yolov8n.pt"},
             "blip": {"enabled": False, "path": "blip2"},
+            "translation": {"enabled": False, "path": "opus-mt-en-zh", "device": "cpu"},
             "ocr": {"enabled": False, "path": "tesseract-zh-en", "device": "cpu"},
         }
 
@@ -161,6 +163,8 @@ class ModelManager:
                     self.models[name] = model
                 elif name == "yolo":
                     self.models[name] = YOLOModel(str(path), device=device)
+                elif name == "translation":
+                    self.models[name] = TranslationModel(str(path), device)
                 elif name == "ocr":
                     self.models[name] = OCRModel(str(path))
                 else:

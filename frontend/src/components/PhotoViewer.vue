@@ -61,13 +61,13 @@ watch([showInfo, () => props.show, () => currentPhoto.value?.id], async ([open, 
 watch([() => props.show, () => currentPhoto.value?.id, indexRefresh], async ([show, id], _previous, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
-  previewCaption.value = show ? currentPhoto.value?.aiCaption ?? null : null
+  previewCaption.value = show ? (currentPhoto.value?.aiCaptionZh || currentPhoto.value?.aiCaption) ?? null : null
   completedAiIndexes.value = 0
   if (!show || !id) return
   try {
     const { data } = await photoApi.get(id)
     if (active) {
-      previewCaption.value = data.aiCaption
+      previewCaption.value = data.aiCaptionZh || data.aiCaption
       completedAiIndexes.value = data.completedAiIndexes ?? 0
     }
   } catch { /* Keep the caption already present in the photo list. */ }
@@ -465,7 +465,8 @@ onUnmounted(() => {
               <section class="info-section">
                 <h3>AI 识别</h3>
                 <dl>
-                  <div v-if="photoDetails?.aiCaption || previewCaption" class="info-text"><dt>图片描述</dt><dd>{{ photoDetails?.aiCaption || previewCaption }}</dd></div>
+                  <div v-if="photoDetails?.aiCaption || previewCaption" class="info-text"><dt>图片描述</dt><dd>{{ photoDetails?.aiCaptionZh || previewCaption || photoDetails?.aiCaption }}</dd></div>
+                  <div v-if="photoDetails?.aiCaptionZh && photoDetails.aiCaption" class="info-text"><dt>英文原文</dt><dd>{{ photoDetails.aiCaption }}</dd></div>
                   <div v-if="photoDetails?.ocrText || currentPhoto.ocrText" class="info-text"><dt>识别文字</dt><dd>{{ photoDetails?.ocrText || currentPhoto.ocrText }}</dd></div>
                   <div v-if="photoDetails?.tags.length" class="info-text"><dt>标签</dt><dd>{{ photoDetails.tags.map(tag => tag.name).filter(Boolean).join('、') }}</dd></div>
                   <div v-if="photoDetails?.people.length" class="info-text"><dt>人物</dt><dd>{{ photoDetails.people.map(person => person.name || '未命名人物 #' + person.id).join('、') }}</dd></div>

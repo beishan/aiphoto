@@ -13,6 +13,8 @@ import java.util.Map;
 @Slf4j
 @Service
 public class ModelCatalogService {
+    private static final String TRANSLATION_URL = "https://huggingface.co/Helsinki-NLP/opus-mt-en-zh/resolve/"
+            + "408d9bc410a388e1d9aef112a2daba955b945255/";
     private static final String OCR_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/";
     private static final String BLIP_ID = "blip2-opt-2.7b";
     private static final String BLIP_SOURCE = "Salesforce/" + BLIP_ID;
@@ -23,6 +25,11 @@ public class ModelCatalogService {
     record DownloadFile(String filename, String url) {}
 
     List<DownloadFile> getDownloadFiles(String modelId) {
+        if ("opus-mt-en-zh".equals(modelId)) {
+            return List.of("config.json", "generation_config.json", "tokenizer_config.json",
+                    "source.spm", "target.spm", "vocab.json", "pytorch_model.bin").stream()
+                    .map(file -> new DownloadFile(file, TRANSLATION_URL + file)).toList();
+        }
         if ("tesseract-zh-en".equals(modelId)) {
             return List.of("chi_sim.traineddata", "eng.traineddata").stream()
                     .map(file -> new DownloadFile(file, OCR_URL + file)).toList();
@@ -41,6 +48,7 @@ public class ModelCatalogService {
         FACE_RECOGNITION("face_recognition", "人脸识别模型", "InsightFace Recognition", "vision"),
         IMAGE_CLASSIFICATION("image_classification", "图片分类模型", "YOLOv8 Classification", "vision"),
         IMAGE_CAPTION("image_caption", "图片描述模型", "BLIP-2 Caption", "vision"),
+        TRANSLATION("caption_translation", "图片描述英译中", "OPUS-MT en-zh", "vision"),
         OCR("ocr", "OCR 文字识别模型", "Tesseract OCR", "vision"),
         IMAGE_VECTOR("image_vector", "图片向量模型", "Chinese-CLIP", "embedding"),
         SIMILAR_IMAGE("similar_image", "相似图片识别模型", " perceptual Hash + CLIP", "embedding"),
@@ -100,6 +108,8 @@ public class ModelCatalogService {
                         "yolov8s.pt", 0, "ultralytics/assets"),
                 online("tesseract-zh-en", "Tesseract 简体中文 / 英文", ModelType.OCR,
                         OCR_URL + "chi_sim.traineddata", "tesseract-zh-en", 0, "tesseract-ocr/tessdata_fast"),
+                online("opus-mt-en-zh", "OPUS-MT 英译中", ModelType.TRANSLATION,
+                        TRANSLATION_URL + "config.json", "opus-mt-en-zh", 315_000_000, "Helsinki-NLP/opus-mt-en-zh"),
                 online(BLIP_ID, "BLIP-2 OPT 2.7B", ModelType.IMAGE_CAPTION,
                         BLIP_URL + "config.json", BLIP_ID, BLIP_DOWNLOAD_BYTES, BLIP_SOURCE)
         );
@@ -127,6 +137,7 @@ public class ModelCatalogService {
             case "image_vector", "similar_image" -> "clip";
             case "face_detection", "face_recognition" -> "insightface";
             case "object_detection", "image_classification" -> "yolo";
+            case "caption_translation" -> "translation";
             case "ocr" -> "ocr";
             case "image_caption" -> "blip";
             default -> null; // Not directly supported by AI service yet

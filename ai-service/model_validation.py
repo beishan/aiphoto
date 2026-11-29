@@ -22,6 +22,10 @@ def validate_model_path(name: str, path: Path) -> None:
             raise ValueError("InsightFace 需要 <root>/models/<模型名> 目录")
         if len(list(path.glob("*.onnx"))) < 2:
             raise ValueError("InsightFace 至少需要检测和识别两个 ONNX 模型")
+    elif name == "translation":
+        for filename in ("config.json", "source.spm", "target.spm", "vocab.json", "pytorch_model.bin"):
+            if not (path / filename).is_file():
+                raise ValueError(f"翻译模型目录缺少 {filename}")
     elif name == "ocr":
         for filename in ("chi_sim.traineddata", "eng.traineddata"):
             weights = path / filename
