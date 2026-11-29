@@ -18,6 +18,9 @@ import CrawlerDisplaySettingsPanel from '@/components/CrawlerDisplaySettingsPane
 import CrawlerSettingsPanel from '@/components/CrawlerSettingsPanel.vue'
 import SystemMihomoNodesPanel from '@/components/SystemMihomoNodesPanel.vue'
 import StorageMigrationPanel from '@/components/StorageMigrationPanel.vue'
+import PhotoViewer from '@/components/PhotoViewer.vue'
+import { hideImages } from '@/composables/imageVisibility'
+import type { Photo } from '@/types'
 
 const settingStore = useSettingStore()
 const message = ElMessage
@@ -825,6 +828,21 @@ const stageStatusLabels: Record<string, string> = {
 }
 const taskPhoto = ref<Awaited<ReturnType<typeof photoApi.getDetail>>['data'] | null>(null)
 const taskPhotoError = ref(false)
+const taskPhotos = ref<Photo[]>([])
+const taskPhotosPage = ref(1)
+const taskPhotosLoading = ref(false)
+const taskPhotoViewer = ref(false)
+const taskPhotoViewerIndex = ref(0)
+const selectedTaskPhotoIds = computed<number[]>(() => {
+  try {
+    const ids = JSON.parse(taskResult.value?.photoIdsJson || '[]')
+    return Array.isArray(ids) ? ids.filter((id): id is number => Number.isSafeInteger(id) && id > 0) : []
+  } catch { return [] }
+})
+const displayedTaskPhotoIds = computed(() => {
+  if (selectedTaskPhotoIds.value.length) return selectedTaskPhotoIds.value
+  return resultPhotoId.value ? [resultPhotoId.value] : []
+})
 const resultPhotoId = computed(() => {
   if (taskResult.value?.type !== 'INDEX') return null
   const currentId = taskDetails.value.photoId
@@ -847,6 +865,24 @@ watch([resultPhotoId, taskResultVisible, () => taskResult.value?.resultJson, () 
     if (active) taskPhotoError.value = true
   }
 })
+watch([() => taskResult.value?.id, taskResultVisible], () => { taskPhotosPage.value = 1 })
+watch([() => displayedTaskPhotoIds.value.join(','), taskPhotosPage, taskResultVisible], async ([idList, page, visible], _old, onCleanup) => {
+  let active = true
+  onCleanup(() => { active = false })
+  const ids = idList ? idList.split(',').map(Number) : []
+  taskPhotos.value = []
+  if (!visible || !ids.length) { taskPhotosLoading.value = false; return }
+  taskPhotosLoading.value = true
+  const results = await Promise.allSettled(ids.slice((page - 1) * 12, page * 12).map(id => photoApi.get(id)))
+  if (!active) return
+  taskPhotos.value = results.flatMap(result => result.status === 'fulfilled' ? [result.value.data] : [])
+  taskPhotosLoading.value = false
+}, { immediate: true })
+
+function openTaskPhoto(index: number) {
+  taskPhotoViewerIndex.value = index
+  taskPhotoViewer.value = true
+}
 const indexingSubmitting = ref(false)
 const advancedCaption = ref(false)
 const detailedCaption = ref(false)
@@ -1579,6 +1615,20 @@ const systemStorageFolders = computed(() => [
                   <p v-if="taskDetails.stage" class="index-meta">当前：{{ taskDetails.stage }} · 照片 #{{ taskDetails.photoId }} {{ taskDetails.filename }}</p>
                   <p v-if="taskDetails.updatedAt" class="index-meta">更新于 {{ formatDate(taskDetails.updatedAt) }}</p>
                 </section>
+                <section v-if="displayedTaskPhotoIds.length" class="index-result-section">
+                  <h3>{{ selectedTaskPhotoIds.length ? '任务照片' : '当前处理照片' }}</h3>
+                  <div v-loading="taskPhotosLoading" class="task-photo-grid">
+                    <button v-for="(photo, index) in taskPhotos" :key="photo.id" type="button"
+                      class="task-photo" :aria-label="`预览 ${photo.originalFilename || '照片 #' + photo.id}`" @click="openTaskPhoto(index)">
+                      <img v-if="!hideImages && (photo.thumbnailUrl || photo.originalUrl)" :src="photo.thumbnailUrl || photo.originalUrl || ''" alt="" loading="lazy">
+                      <span v-else>{{ hideImages ? '图片已隐藏' : '暂无预览' }}</span>
+                      <small>{{ photo.originalFilename || '照片 #' + photo.id }}</small>
+                    </button>
+                  </div>
+                  <el-pagination v-if="displayedTaskPhotoIds.length > 12" :current-page="taskPhotosPage" :page-size="12"
+                    :total="displayedTaskPhotoIds.length" layout="prev, pager, next" @current-change="taskPhotosPage = $event" />
+                  <p v-if="!taskPhotosLoading && taskPhotos.length < Math.min(12, displayedTaskPhotoIds.length - (taskPhotosPage - 1) * 12)" class="index-meta">部分照片已删除或无法读取。</p>
+                </section>
                 <section v-if="taskPhoto" class="index-result-section">
                   <h3>{{ canControlTask(taskResult) ? '当前照片已保存的识别结果' : '照片识别结果' }}</h3>
                   <p class="index-filename">{{ taskPhoto.originalFilename || '#' + taskPhoto.id }}</p>
@@ -1608,6 +1658,7 @@ const systemStorageFolders = computed(() => [
             </template>
             <pre v-else class="task-log-result">{{ taskResult?.resultJson }}</pre>
           </el-dialog>
+          <PhotoViewer v-model:show="taskPhotoViewer" :photos="taskPhotos" :initial-index="taskPhotoViewerIndex" />
         </div>
 
         <!-- ====== 存储管理 ====== -->
@@ -2940,6 +2991,10 @@ const systemStorageFolders = computed(() => [
 .index-counts b { color: var(--text-primary); }
 .index-meta { margin: 10px 0 0; color: var(--text-secondary); font-size: 13px; overflow-wrap: anywhere; }
 .index-result-section h3 { margin: 0; font-size: 15px; }
+.task-photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; min-height: 80px; margin: 12px 0; }
+.task-photo { padding: 0; border: 1px solid var(--separator); border-radius: 10px; overflow: hidden; background: var(--bg-tertiary); color: var(--text-secondary); cursor: pointer; text-align: left; min-width: 0; }
+.task-photo img, .task-photo > span { width: 100%; aspect-ratio: 1; object-fit: cover; display: grid; place-items: center; }
+.task-photo small { display: block; padding: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .index-filename { margin: 5px 0 12px; color: var(--text-secondary); font-size: 13px; overflow-wrap: anywhere; }
 .index-result-list { margin: 0; border: 1px solid var(--separator); border-radius: 12px; overflow: hidden; }
 .index-result-list > div { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--separator); }
