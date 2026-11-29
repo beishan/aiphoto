@@ -55,6 +55,8 @@ public class Photo {
 
     @Column(columnDefinition = "TEXT")
     private String detailedCaption;
+    @Column(columnDefinition = "TEXT")
+    private String detailedCaptionAbliterated;
 
     @Column(columnDefinition = "TEXT")
     private String ocrText;

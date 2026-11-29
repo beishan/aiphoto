@@ -99,6 +99,10 @@ public class AiServiceClient {
         return postImage("/ai/caption-detailed", data, filename, CaptionResponse.class, prompt);
     }
 
+    public CaptionResponse communityCaption(byte[] data, String filename, String prompt) {
+        return postImage("/ai/caption-detailed", data, filename, CaptionResponse.class, prompt, "prompt", "qwen_abliterated");
+    }
+
     public CaptionResponse captionChat(byte[] data, String filename, String messages) {
         return postImage("/ai/caption-chat", data, filename, CaptionResponse.class, messages, "messages");
     }
@@ -149,6 +153,10 @@ public class AiServiceClient {
     }
 
     private <T> T postImage(String path, byte[] imageData, String filename, Class<T> responseType, String prompt, String field) {
+        return postImage(path, imageData, filename, responseType, prompt, field, null);
+    }
+
+    private <T> T postImage(String path, byte[] imageData, String filename, Class<T> responseType, String prompt, String field, String model) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.MULTIPART_FORM_DATA);
 
@@ -160,6 +168,7 @@ public class AiServiceClient {
             }
         });
         if (prompt != null && !prompt.isBlank()) body.add(field, prompt);
+        if (model != null) body.add("model", model);
 
         HttpEntity<MultiValueMap<String, Object>> requestEntity = new HttpEntity<>(body, headers);
         ResponseEntity<T> response = restTemplate.exchange(

@@ -106,7 +106,7 @@ public class PhotoIndexingService {
     public record IndexPlan(long maxId, long total, boolean clipLarge, boolean clip, boolean faces, boolean tags, boolean caption, boolean ocr, boolean translation, boolean baseCaption, boolean detailed) {}
 
     public void validateSelectedStages(List<String> stages) {
-        var allowed = java.util.Set.of("clip", "clip_large", "insightface", "yolo", "ocr", "blip_base", "blip", "qwen_caption");
+        var allowed = java.util.Set.of("clip", "clip_large", "insightface", "yolo", "ocr", "blip_base", "blip", "qwen_caption", "qwen_abliterated");
         if (stages.isEmpty() || stages.stream().anyMatch(stage -> stage == null || !allowed.contains(stage))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择有效的 AI 检测项目");
         }
@@ -209,6 +209,9 @@ public class PhotoIndexingService {
                     stages.put("blip", advancedCaption
                             ? stageStatus(models.enabled("blip"), photo.isCaptionIndexed()) : "skipped");
                     if (detailed) stages.put("qwen_caption", stageStatus(true, photo.getDetailedCaption() != null));
+                    if (selected != null && selected.contains("qwen_abliterated")) {
+                        stages.put("qwen_abliterated", stageStatus(models.enabled("qwen_abliterated"), false));
+                    }
                     if (models.enabled("translation")) {
                         stages.put("translation", stageStatus(true, photo.getAiCaptionZh() != null));
                     }
@@ -219,7 +222,7 @@ public class PhotoIndexingService {
                         }
                     }
                     try {
-                        boolean needsImage = List.of("clip", "clip_large", "insightface", "yolo", "ocr", "blip_base", "blip", "qwen_caption").stream()
+                        boolean needsImage = List.of("clip", "clip_large", "insightface", "yolo", "ocr", "blip_base", "blip", "qwen_caption", "qwen_abliterated").stream()
                                 .anyMatch(key -> "pending".equals(stages.get(key)));
                         if (needsImage) {
                             report(task, total, processed, succeeded, failed, id, photo.getOriginalFilename(),
@@ -277,6 +280,12 @@ public class PhotoIndexingService {
                                 if (selected == null) resultService.saveDetailedCaption(id, caption);
                                 else resultService.saveDetailedCaption(id, caption, true);
                             });
+                        }
+                        if ("pending".equals(stages.get("qwen_abliterated"))) {
+                            report(task, total, processed, succeeded, failed, id, filename, "生成社区版详细描述", "qwen_abliterated", stages, failures);
+                            stage(errors, stages, "qwen_abliterated", () -> resultService.saveCommunityCaption(id,
+                                    aiServiceClient.communityCaption(data, filename, requestingUserId == null ? null
+                                            : settingService.getSetting(requestingUserId, "ai_qwen_abliterated_prompt")).getCaption()));
                         }
                         if (selected == null && models.enabled("translation") && photo.getBaseCaptionZh() == null) {
                             Photo saved = "completed".equals(stages.get("blip_base"))

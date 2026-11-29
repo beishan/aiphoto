@@ -21,11 +21,13 @@ PROMPT = (
 
 
 class QwenCaptionModel:
-    def __init__(self, path: str, device: str):
+    def __init__(self, path: str, device: str, variant: str = "qwen_caption"):
         use_gpu = device == "cuda"
+        weights, projector = (("ggml-model-Q4_K_M.gguf", "mmproj-ggml-model-f16.gguf")
+                              if variant == "qwen_abliterated" else (WEIGHTS, PROJECTOR))
         self.command = [
             "llama-mtmd-cuda" if use_gpu else "llama-mtmd-cpu",
-            "-m", str(Path(path) / WEIGHTS), "--mmproj", str(Path(path) / PROJECTOR),
+            "-m", str(Path(path) / weights), "--mmproj", str(Path(path) / projector),
             "-ngl", "20" if use_gpu else "0", "--no-mmproj-offload",
             "-c", "2048", "-b", "256", "-t", "4", "--temp", "0.1",
         ]

@@ -20,6 +20,7 @@ public class PhotoDTO {
     private String baseCaption;
     private String baseCaptionZh;
     private String detailedCaption;
+    private String detailedCaptionAbliterated;
     private String ocrText;
     private Integer completedAiIndexes;
     private Integer width;

@@ -23,7 +23,7 @@ from models.yolo_model import YOLOModel
 
 logger = logging.getLogger(__name__)
 
-MODEL_TYPES = ("clip", "insightface", "yolo", "blip", "ocr", "translation", "blip_base", "clip_large", "qwen_caption")
+MODEL_TYPES = ("clip", "insightface", "yolo", "blip", "ocr", "translation", "blip_base", "clip_large", "qwen_caption", "qwen_abliterated")
 
 
 class ModelManager:
@@ -83,6 +83,7 @@ class ModelManager:
     def _defaults(self) -> dict[str, dict[str, Any]]:
         return {
             "qwen_caption": {"enabled": False, "path": "qwen2.5-vl-3b"},
+            "qwen_abliterated": {"enabled": False, "path": "qwen2.5-vl-3b-abliterated"},
             "clip_large": {"enabled": False, "path": "chinese-clip/clip_cn_vit-l-14.pt"},
             "clip": {"enabled": True, "path": "chinese-clip/clip_cn_vit-b-16.pt"},
             "insightface": {"enabled": True, "path": "insightface/models/buffalo_l"},
@@ -168,10 +169,10 @@ class ModelManager:
                     self.models[name] = model
                 elif name == "yolo":
                     self.models[name] = YOLOModel(str(path), device=device)
-                elif name == "qwen_caption":
+                elif name in ("qwen_caption", "qwen_abliterated"):
                     from models.qwen_caption import QwenCaptionModel
 
-                    self.models[name] = QwenCaptionModel(str(path), device)
+                    self.models[name] = QwenCaptionModel(str(path), device, name)
                 elif name == "blip_base":
                     from models.blip_base_model import BLIPBaseModel
 

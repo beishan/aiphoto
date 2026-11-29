@@ -19,6 +19,7 @@ public class PhotoDetailDTO {
     private String baseCaption;
     private String baseCaptionZh;
     private String detailedCaption;
+    private String detailedCaptionAbliterated;
     private String ocrText;
     private int faceCount;
     private Integer width;

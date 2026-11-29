@@ -17,6 +17,45 @@ import org.junit.jupiter.api.Test;
 
 class PhotoIndexingServiceTest {
     @Test
+    void selectedCaptionModelsUseTheirOwnPromptsAndSaveSeparateResults() throws Exception {
+        var client = mock(AiServiceClient.class);
+        var photos = mock(PhotoRepository.class);
+        var tasks = mock(AiTaskRepository.class);
+        var storage = mock(LocalStorageService.class);
+        var writer = mock(IndexResultService.class);
+        var settings = mock(SettingService.class);
+        var service = new PhotoIndexingService(client, photos, tasks,
+                mock(ProgressWebSocketHandler.class), storage, settings, writer, new ObjectMapper());
+        var task = new AiTask();
+        task.setId(31L);
+        task.setType(AiTask.TaskType.INDEX);
+        var photo = new Photo();
+        photo.setFilePath("photo.jpg");
+        photo.setOriginalFilename("photo.jpg");
+        var models = new AiServiceClient.ModelOverview();
+        models.setModels(List.of(state("qwen_caption"), state("qwen_abliterated")));
+        var original = new AiServiceClient.CaptionResponse();
+        original.setCaption("原版结果");
+        var community = new AiServiceClient.CaptionResponse();
+        community.setCaption("社区版结果");
+        byte[] image = {1};
+        when(tasks.findById(31L)).thenReturn(Optional.of(task));
+        when(photos.findById(1L)).thenReturn(Optional.of(photo));
+        when(storage.downloadBytes("photo.jpg")).thenReturn(image);
+        when(client.modelStatus()).thenReturn(models);
+        when(settings.getSetting(1L, "ai_detailed_caption_prompt")).thenReturn("原版指令");
+        when(settings.getSetting(1L, "ai_qwen_abliterated_prompt")).thenReturn("社区版指令");
+        when(client.detailedCaption(image, "photo.jpg", "原版指令")).thenReturn(original);
+        when(client.communityCaption(image, "photo.jpg", "社区版指令")).thenReturn(community);
+
+        service.indexSelectedStages(31L, List.of(1L), 1L, List.of("qwen_caption", "qwen_abliterated"));
+
+        verify(writer).saveDetailedCaption(1L, "原版结果", true);
+        verify(writer).saveCommunityCaption(1L, "社区版结果");
+        assertThat(task.getStatus()).isEqualTo(AiTask.TaskStatus.COMPLETED);
+    }
+
+    @Test
     void selectingDetailedCaptionOnlyReplacesThatResult() throws Exception {
         var client = mock(AiServiceClient.class);
         var photos = mock(PhotoRepository.class);

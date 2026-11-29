@@ -79,6 +79,7 @@ const faceThreshold = ref(50)
 const searchThreshold = ref(80)
 const defaultDetailedPrompt = '用中文详细描述这张照片。先交代场景和主要人物，再描述清楚可见的衣着款式、颜色、配饰，以及各人物的姿势、身体朝向、手部动作和与周围物体的关系。只写图中可见内容，省略模糊或被遮挡的细节，不推测身份、族裔或意图。没有人物时，描述主要物体、布局及可见细节。直接输出描述正文。'
 const detailedPrompt = ref(defaultDetailedPrompt)
+const communityPrompt = ref(defaultDetailedPrompt)
 const savingDetailedPrompt = ref(false)
 
 onMounted(async () => {
@@ -90,6 +91,7 @@ onMounted(async () => {
   faceThreshold.value = Number(settingStore.getSetting('ai_face_cluster_threshold', '50'))
   searchThreshold.value = Number(settingStore.getSetting('ai_search_similarity_threshold', '80'))
   detailedPrompt.value = settingStore.getSetting('ai_detailed_caption_prompt', '') || defaultDetailedPrompt
+  communityPrompt.value = settingStore.getSetting('ai_qwen_abliterated_prompt', '') || defaultDetailedPrompt
 
   // Load users, tags, folders
   await Promise.all([
@@ -438,6 +440,7 @@ const modelLabels: Record<ModelName, string> = {
   ocr: 'Tesseract 文字识别模型',
   translation: 'OPUS-MT 图片描述翻译',
   qwen_caption: 'Qwen2.5-VL 详细描述',
+  qwen_abliterated: 'Qwen2.5-VL 社区版详细描述',
 }
 
 const typeToAiName = computed(() => Object.fromEntries(modelCatalog.value.map(item => [item.key, item.modelName])))
@@ -775,6 +778,17 @@ async function saveDetailedPrompt(reset = false) {
     savingDetailedPrompt.value = false
   }
 }
+async function saveCommunityPrompt(reset = false) {
+  const prompt = reset ? defaultDetailedPrompt : communityPrompt.value.trim()
+  if (!prompt) { message.warning('请输入详细描述指令'); return }
+  savingDetailedPrompt.value = true
+  try {
+    await settingStore.updateSettings({ ai_qwen_abliterated_prompt: reset ? '' : prompt })
+    communityPrompt.value = prompt
+    message.success(reset ? '已恢复默认指令' : '社区版指令已保存')
+  } catch { message.error('保存详细描述指令失败') }
+  finally { savingDetailedPrompt.value = false }
+}
 async function handleNamingRuleChange() {
   await settingStore.updateSettings({ photo_naming_rule: namingRule.value })
 }
@@ -822,7 +836,7 @@ const taskDetails = computed(() => {
 })
 const stageLabels: Record<string, string> = {
   storage: '读取照片', clip: '语义向量', clip_large: '增强语义向量', insightface: '人脸与人物',
-  yolo: '物体与分类', ocr: 'OCR 文字', blip_base: '基础描述', blip: '高级描述', qwen_caption: '详细描述',
+  yolo: '物体与分类', ocr: 'OCR 文字', blip_base: '基础描述', blip: '高级描述', qwen_caption: 'Qwen 原版详细描述', qwen_abliterated: 'Qwen 社区版详细描述',
   translation_base: '基础描述翻译', translation: '高级描述翻译',
 }
 const stageStatusLabels: Record<string, string> = {
@@ -1510,13 +1524,24 @@ const systemStorageFolders = computed(() => [
         <section v-if="activeSection === 'ai-index'" class="content-panel" aria-label="AI 索引">
           <div class="panel-card">
             <div class="setting-info">
-              <span class="label-text">Qwen 详细描述指令</span>
+              <span class="label-text">Qwen 原版详细描述指令</span>
               <span class="label-desc">按当前账号保存，生成新的详细描述时生效。</span>
             </div>
             <el-input v-model="detailedPrompt" type="textarea" :rows="5" maxlength="2000" show-word-limit aria-label="Qwen 详细描述指令" />
             <el-space style="margin-top: 12px">
               <el-button type="primary" :loading="savingDetailedPrompt" @click="saveDetailedPrompt()">保存指令</el-button>
               <el-button :disabled="savingDetailedPrompt" @click="saveDetailedPrompt(true)">恢复默认</el-button>
+            </el-space>
+          </div>
+          <div class="panel-card">
+            <div class="setting-info">
+              <span class="label-text">Qwen 社区版详细描述指令</span>
+              <span class="label-desc">按当前账号保存，生成社区版描述时生效。</span>
+            </div>
+            <el-input v-model="communityPrompt" type="textarea" :rows="5" maxlength="2000" show-word-limit aria-label="Qwen 社区版详细描述指令" />
+            <el-space style="margin-top: 12px">
+              <el-button type="primary" :loading="savingDetailedPrompt" @click="saveCommunityPrompt()">保存指令</el-button>
+              <el-button :disabled="savingDetailedPrompt" @click="saveCommunityPrompt(true)">恢复默认</el-button>
             </el-space>
           </div>
           <div class="panel-card">
@@ -1659,7 +1684,8 @@ const systemStorageFolders = computed(() => [
                     <div><dt>人脸与人物</dt><dd>{{ taskPhoto.faceCount ?? '—' }} 张人脸 · {{ taskPhoto.people.map(person => person.name || '未命名人物 #' + person.id).join('、') || '无已关联人物' }}</dd></div>
                     <div><dt>基础描述</dt><dd>{{ taskPhoto.baseCaptionZh || taskPhoto.baseCaption || '无' }}</dd></div>
                     <div><dt>高级描述</dt><dd>{{ taskPhoto.aiCaptionZh || taskPhoto.aiCaption || '无' }}</dd></div>
-                    <div><dt>详细描述</dt><dd>{{ taskPhoto.detailedCaption || '无' }}</dd></div>
+                    <div><dt>Qwen 原版详细描述</dt><dd>{{ taskPhoto.detailedCaption || '无' }}</dd></div>
+                    <div><dt>Qwen 社区版详细描述</dt><dd>{{ taskPhoto.detailedCaptionAbliterated || '无' }}</dd></div>
                     <div><dt>OCR 文字</dt><dd>{{ taskPhoto.ocrText || '无' }}</dd></div>
                   </dl>
                 </section>

@@ -186,6 +186,7 @@ public class PhotoService {
         dto.setBaseCaption(photo.getBaseCaption());
         dto.setBaseCaptionZh(photo.getBaseCaptionZh());
         dto.setDetailedCaption(photo.getDetailedCaption());
+        dto.setDetailedCaptionAbliterated(photo.getDetailedCaptionAbliterated());
         dto.setWidth(photo.getWidth());
         dto.setHeight(photo.getHeight());
         dto.setFileSize(photo.getFileSize());
@@ -567,6 +568,7 @@ public class PhotoService {
         dto.setBaseCaption(photo.getBaseCaption());
         dto.setBaseCaptionZh(photo.getBaseCaptionZh());
         dto.setDetailedCaption(photo.getDetailedCaption());
+        dto.setDetailedCaptionAbliterated(photo.getDetailedCaptionAbliterated());
         dto.setWidth(photo.getWidth());
         dto.setHeight(photo.getHeight());
         dto.setFileSize(photo.getFileSize());

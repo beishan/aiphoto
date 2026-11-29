@@ -18,6 +18,7 @@ public class ModelCatalogService {
     private static final String OCR_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/";
     private static final String QWEN_URL = "https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/"
             + "5037fcf163dd95d1e41d1974465f0898ed108ca2/";
+    private static final String ABLITERATED_URL = "https://huggingface.co/huihui-ai/Qwen2.5-VL-3B-Instruct-abliterated/resolve/5172fc6/GGUF/";
     private static final String BASE_URL = "https://huggingface.co/Salesforce/blip-image-captioning-base/resolve/"
             + "a0ad1e4f8184ed95d6f80053778ca5b33aa31f5f/";
     private static final String BLIP_ID = "blip2-opt-2.7b";
@@ -29,6 +30,10 @@ public class ModelCatalogService {
     record DownloadFile(String filename, String url) {}
 
     List<DownloadFile> getDownloadFiles(String modelId) {
+        if ("qwen2.5-vl-3b-abliterated".equals(modelId)) {
+            return List.of("ggml-model-Q4_K_M.gguf", "mmproj-ggml-model-f16.gguf").stream()
+                    .map(file -> new DownloadFile(file, ABLITERATED_URL + file)).toList();
+        }
         if ("qwen2.5-vl-3b".equals(modelId)) {
             return List.of("Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf", "mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf").stream()
                     .map(file -> new DownloadFile(file, QWEN_URL + file)).toList();
@@ -62,6 +67,7 @@ public class ModelCatalogService {
         IMAGE_CLASSIFICATION("image_classification", "图片分类模型", "YOLOv8 Classification", "vision"),
         IMAGE_CAPTION("image_caption", "基础图片描述", "BLIP Base", "vision"),
         DETAILED_CAPTION("detailed_caption", "详细图片描述", "Qwen2.5-VL 3B", "vision"),
+        COMMUNITY_CAPTION("community_caption", "社区版详细描述", "Qwen2.5-VL 3B 社区版", "vision"),
         ADVANCED_CAPTION("advanced_caption", "高级图片描述", "BLIP-2 OPT 2.7B", "vision"),
         TRANSLATION("caption_translation", "图片描述英译中", "OPUS-MT en-zh", "vision"),
         OCR("ocr", "OCR 文字识别模型", "Tesseract OCR", "vision"),
@@ -131,6 +137,8 @@ public class ModelCatalogService {
                         TRANSLATION_URL + "config.json", "opus-mt-en-zh", 315_000_000, "Helsinki-NLP/opus-mt-en-zh"),
                 online("qwen2.5-vl-3b", "Qwen2.5-VL 3B", ModelType.DETAILED_CAPTION,
                         QWEN_URL + "Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf", "qwen2.5-vl-3b", 2_775_000_000L, "ggml-org"),
+                online("qwen2.5-vl-3b-abliterated", "Qwen2.5-VL 3B Abliterated", ModelType.COMMUNITY_CAPTION,
+                        ABLITERATED_URL + "ggml-model-Q4_K_M.gguf", "qwen2.5-vl-3b-abliterated", 3_270_000_000L, "huihui-ai"),
                 online("blip-base", "BLIP Base", ModelType.IMAGE_CAPTION,
                         BASE_URL + "config.json", "blip-base", 991_000_000, "Salesforce"),
                 online(BLIP_ID, "BLIP-2 OPT 2.7B", ModelType.ADVANCED_CAPTION,
@@ -147,7 +155,7 @@ public class ModelCatalogService {
                 Map.entry("installedArtifact", ModelArtifactService.artifactPath(modelName, filename)),
                 Map.entry("typeLabel", type.getLabel()), Map.entry("version", "官方权重"),
                 Map.entry("size", size), Map.entry("device", "ocr".equals(modelName) ? "CPU" : "CPU/GPU"),
-                Map.entry("precision", "qwen_caption".equals(modelName) ? "Q4_K_M / Q8_0" : modelName.startsWith("blip") ? "GPU FP16 / CPU FP32" : "FP32"),
+                Map.entry("precision", "qwen_caption".equals(modelName) ? "Q4_K_M / Q8_0" : "qwen_abliterated".equals(modelName) ? "Q4_K_M / FP16" : modelName.startsWith("blip") ? "GPU FP16 / CPU FP32" : "FP32"),
                 Map.entry("performance", "取决于硬件"), Map.entry("source", source),
                 Map.entry("url", url), Map.entry("filename", filename));
     }
@@ -165,6 +173,7 @@ public class ModelCatalogService {
             case "ocr" -> "ocr";
             case "image_caption" -> "blip_base";
             case "detailed_caption" -> "qwen_caption";
+            case "community_caption" -> "qwen_abliterated";
             case "advanced_caption" -> "blip";
             default -> null; // Not directly supported by AI service yet
         };

@@ -208,6 +208,14 @@ public class IndexResultService {
         }
     }
 
+    @Transactional
+    public void saveCommunityCaption(Long id, String caption) {
+        if (caption == null || caption.isBlank()) throw new IllegalArgumentException("详细图片描述为空");
+        Photo photo = locked(id);
+        photo.setDetailedCaptionAbliterated(caption);
+        photoRepository.save(photo);
+    }
+
     private Photo locked(Long id) {
         return photoRepository.findForIndexing(id)
                 .orElseThrow(() -> new IllegalArgumentException("照片不存在或已删除"));
