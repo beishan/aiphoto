@@ -1547,7 +1547,7 @@ const systemStorageFolders = computed(() => [
                 <p>人脸：{{ taskPhoto.faceCount ?? '—' }} 张。人物：{{ taskPhoto.people.map(person => person.name || '未命名人物 #' + person.id).join('、') || '无已关联人物' }}</p>
                 <p style="overflow-wrap: anywhere">基础描述：{{ taskPhoto.baseCaptionZh || taskPhoto.baseCaption || '无' }}</p>
                 <p style="overflow-wrap: anywhere">高级描述：{{ taskPhoto.aiCaptionZh || taskPhoto.aiCaption || '无' }}</p>
-                <p v-if="taskPhoto.detailedCaption" style="white-space: pre-wrap; overflow-wrap: anywhere">详细描述：{{ taskPhoto.detailedCaption }}</p>
+                <p style="white-space: pre-wrap; overflow-wrap: anywhere">详细描述：{{ taskPhoto.detailedCaption || '无' }}</p>
                 <p style="white-space: pre-wrap; overflow-wrap: anywhere">OCR 文字：{{ taskPhoto.ocrText || '无' }}</p>
               </div>
               <p v-else-if="taskPhotoError">无法读取照片的识别结果。</p>

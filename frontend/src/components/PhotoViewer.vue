@@ -450,7 +450,8 @@ onUnmounted(() => {
               <span>{{ Math.round(imageScale * 100) }}% · 滚轮缩放<span v-if="imageScale > 1"> · 左键拖动</span></span>
               <button v-if="imageScale > 1" type="button" @click="resetImageTransform">重置</button>
             </div>
-            <div v-if="previewBaseCaption || previewCaption" class="caption-bar" aria-label="AI 图片描述">
+            <div v-if="previewDetailedCaption || previewBaseCaption || previewCaption" class="caption-bar" aria-label="AI 图片描述">
+              <p v-if="previewDetailedCaption"><span>详细描述</span> {{ previewDetailedCaption }}</p>
               <p v-if="previewBaseCaption"><span>基础描述</span> {{ previewBaseCaption }}</p>
               <p v-if="previewCaption"><span>高级描述</span> {{ previewCaption }}</p>
             </div>
