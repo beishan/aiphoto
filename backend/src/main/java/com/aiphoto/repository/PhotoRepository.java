@@ -32,15 +32,15 @@ public interface PhotoRepository extends JpaRepository<Photo, Long>, org.springf
     @Query("SELECT COALESCE(MAX(p.id), 0) FROM Photo p")
     long maxPhotoId();
 
-    @Query("SELECT COUNT(p) FROM Photo p WHERE p.deletedAt IS NULL AND p.id > :afterId AND p.id <= :maxId AND ((:clip = true AND p.embedding IS NULL) OR (:faces = true AND p.facesIndexed = false) OR (:tags = true AND p.tagsIndexed = false) OR (:caption = true AND p.captionIndexed = false) OR (:ocr = true AND p.ocrIndexed = false) OR (:translation = true AND p.aiCaption IS NOT NULL AND p.aiCaptionZh IS NULL))")
+    @Query("SELECT COUNT(p) FROM Photo p WHERE p.deletedAt IS NULL AND p.id > :afterId AND p.id <= :maxId AND ((:clip = true AND p.embedding IS NULL) OR (:faces = true AND p.facesIndexed = false) OR (:tags = true AND p.tagsIndexed = false) OR (:caption = true AND p.captionIndexed = false) OR (:ocr = true AND p.ocrIndexed = false) OR (:baseCaption = true AND p.baseCaption IS NULL) OR (:translation = true AND ((p.aiCaption IS NOT NULL AND p.aiCaptionZh IS NULL) OR (p.baseCaption IS NOT NULL AND p.baseCaptionZh IS NULL))))")
     long countPendingIndex(@Param("afterId") long afterId, @Param("maxId") long maxId,
             @Param("clip") boolean clip, @Param("faces") boolean faces,
-            @Param("tags") boolean tags, @Param("caption") boolean caption, @Param("ocr") boolean ocr, @Param("translation") boolean translation);
+            @Param("tags") boolean tags, @Param("caption") boolean caption, @Param("ocr") boolean ocr, @Param("translation") boolean translation, @Param("baseCaption") boolean baseCaption);
 
-    @Query("SELECT p.id FROM Photo p WHERE p.deletedAt IS NULL AND p.id > :afterId AND p.id <= :maxId AND ((:clip = true AND p.embedding IS NULL) OR (:faces = true AND p.facesIndexed = false) OR (:tags = true AND p.tagsIndexed = false) OR (:caption = true AND p.captionIndexed = false) OR (:ocr = true AND p.ocrIndexed = false) OR (:translation = true AND p.aiCaption IS NOT NULL AND p.aiCaptionZh IS NULL)) ORDER BY p.id")
+    @Query("SELECT p.id FROM Photo p WHERE p.deletedAt IS NULL AND p.id > :afterId AND p.id <= :maxId AND ((:clip = true AND p.embedding IS NULL) OR (:faces = true AND p.facesIndexed = false) OR (:tags = true AND p.tagsIndexed = false) OR (:caption = true AND p.captionIndexed = false) OR (:ocr = true AND p.ocrIndexed = false) OR (:baseCaption = true AND p.baseCaption IS NULL) OR (:translation = true AND ((p.aiCaption IS NOT NULL AND p.aiCaptionZh IS NULL) OR (p.baseCaption IS NOT NULL AND p.baseCaptionZh IS NULL)))) ORDER BY p.id")
     List<Long> pendingIndexIds(@Param("afterId") long afterId, @Param("maxId") long maxId,
             @Param("clip") boolean clip, @Param("faces") boolean faces,
-            @Param("tags") boolean tags, @Param("caption") boolean caption, @Param("ocr") boolean ocr, @Param("translation") boolean translation, Pageable pageable);
+            @Param("tags") boolean tags, @Param("caption") boolean caption, @Param("ocr") boolean ocr, @Param("translation") boolean translation, @Param("baseCaption") boolean baseCaption, Pageable pageable);
 
     @Query("SELECT p FROM Photo p WHERE p.deletedAt IS NULL AND p.inTimeline = true AND p.exifDate >= :start AND p.exifDate < :end ORDER BY p.exifDate DESC, p.id DESC")
     Page<Photo> timelineMonth(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, Pageable pageable);
@@ -148,7 +148,7 @@ public interface PhotoRepository extends JpaRepository<Photo, Long>, org.springf
     List<Photo> findAllByVectorSimilarity(@Param("query_vector") String queryVector,
             @Param("threshold") double threshold);
 
-    @Query(value = "SELECT * FROM photos WHERE deleted_at IS NULL AND (to_tsvector('simple', coalesce(note, '') || ' ' || coalesce(ai_caption, '')) @@ plainto_tsquery('simple', :query) OR strpos(lower(ocr_text), lower(btrim(:query))) > 0 OR strpos(ai_caption_zh, btrim(:query)) > 0)", nativeQuery = true)
+    @Query(value = "SELECT * FROM photos WHERE deleted_at IS NULL AND (to_tsvector('simple', coalesce(note, '') || ' ' || coalesce(ai_caption, '')) @@ plainto_tsquery('simple', :query) OR strpos(lower(ocr_text), lower(btrim(:query))) > 0 OR strpos(ai_caption_zh, btrim(:query)) > 0 OR strpos(base_caption_zh, btrim(:query)) > 0 OR strpos(lower(base_caption), lower(btrim(:query))) > 0)", nativeQuery = true)
     Page<Photo> fullTextSearch(@Param("query") String query, Pageable pageable);
 
     @Query(value = "SELECT EXTRACT(YEAR FROM exif_date) as year, EXTRACT(MONTH FROM exif_date) as month, COUNT(*) as count FROM photos WHERE deleted_at IS NULL AND exif_date IS NOT NULL AND in_timeline = true GROUP BY year, month ORDER BY year DESC, month DESC", nativeQuery = true)

@@ -164,6 +164,26 @@ public class IndexResultService {
         }
     }
 
+    @Transactional
+    public void saveBaseCaption(Long id, String caption) {
+        if (caption == null || caption.isBlank()) throw new IllegalArgumentException("基础图片描述为空");
+        Photo photo = locked(id);
+        if (photo.getBaseCaption() == null) {
+            photo.setBaseCaption(caption);
+            photoRepository.save(photo);
+        }
+    }
+
+    @Transactional
+    public void saveBaseCaptionTranslation(Long id, String caption, String translation) {
+        if (translation == null || translation.isBlank()) throw new IllegalArgumentException("基础描述翻译为空");
+        Photo photo = locked(id);
+        if (caption.equals(photo.getBaseCaption()) && photo.getBaseCaptionZh() == null) {
+            photo.setBaseCaptionZh(translation);
+            photoRepository.save(photo);
+        }
+    }
+
     private Photo locked(Long id) {
         return photoRepository.findForIndexing(id)
                 .orElseThrow(() -> new IllegalArgumentException("照片不存在或已删除"));

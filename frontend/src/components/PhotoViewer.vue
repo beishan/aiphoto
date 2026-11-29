@@ -37,6 +37,8 @@ const showCreateAlbum = ref(false)
 
 const currentPhoto = computed(() => props.photos[currentIndex.value])
 const previewCaption = ref<string | null>(null)
+const previewBaseCaption = ref<string | null>(null)
+const advancedCaption = ref(false)
 const completedAiIndexes = ref(0)
 const indexTasks = ref<Record<number, number>>({})
 const indexRefresh = ref(0)
@@ -62,12 +64,14 @@ watch([() => props.show, () => currentPhoto.value?.id, indexRefresh], async ([sh
   let active = true
   onCleanup(() => { active = false })
   previewCaption.value = show ? (currentPhoto.value?.aiCaptionZh || currentPhoto.value?.aiCaption) ?? null : null
+  previewBaseCaption.value = show ? (currentPhoto.value?.baseCaptionZh || currentPhoto.value?.baseCaption) ?? null : null
   completedAiIndexes.value = 0
   if (!show || !id) return
   try {
     const { data } = await photoApi.get(id)
     if (active) {
       previewCaption.value = data.aiCaptionZh || data.aiCaption
+      previewBaseCaption.value = data.baseCaptionZh || data.baseCaption || null
       completedAiIndexes.value = data.completedAiIndexes ?? 0
     }
   } catch { /* Keep the caption already present in the photo list. */ }
@@ -98,7 +102,7 @@ async function indexCurrentPhoto() {
   if (!id || indexingPhoto.value) return
   indexingPhoto.value = true
   try {
-    const { data } = await photoApi.indexSelected([id])
+    const { data } = await photoApi.indexSelected([id], advancedCaption.value)
     indexTasks.value[id] = data.taskId
     ElMessage.success(`已提交 AI 索引任务 #${data.taskId}，可在设置的任务与日志中查看`)
   } catch (error: any) {
@@ -374,6 +378,7 @@ onUnmounted(() => {
               </svg>
               <span class="toolbar-label">{{ currentPhoto?.favorite ? '已收藏' : '收藏' }}</span>
             </el-button>
+            <el-checkbox v-model="advancedCaption" class="advanced-caption-toggle" :disabled="indexingPhoto" title="额外运行 BLIP-2">高级描述</el-checkbox>
             <el-button class="ep-control toolbar-btn" :loading="indexingPhoto" @click="indexCurrentPhoto" title="补建 AI 索引" aria-label="补建 AI 索引">AI</el-button>
             <el-tag v-if="completedAiIndexes > 0" type="success" effect="dark" size="small">
               AI 索引完成 · {{ completedAiIndexes }} 项
@@ -440,9 +445,9 @@ onUnmounted(() => {
               <span>{{ Math.round(imageScale * 100) }}% · 滚轮缩放<span v-if="imageScale > 1"> · 左键拖动</span></span>
               <button v-if="imageScale > 1" type="button" @click="resetImageTransform">重置</button>
             </div>
-            <div v-if="previewCaption" class="caption-bar" aria-label="AI 图片描述">
-              <span>AI 描述</span>
-              <p>{{ previewCaption }}</p>
+            <div v-if="previewBaseCaption || previewCaption" class="caption-bar" aria-label="AI 图片描述">
+              <p v-if="previewBaseCaption"><span>基础描述</span> {{ previewBaseCaption }}</p>
+              <p v-if="previewCaption"><span>高级描述</span> {{ previewCaption }}</p>
             </div>
 
           </div>
@@ -465,7 +470,9 @@ onUnmounted(() => {
               <section class="info-section">
                 <h3>AI 识别</h3>
                 <dl>
-                  <div v-if="photoDetails?.aiCaption || previewCaption" class="info-text"><dt>图片描述</dt><dd>{{ photoDetails?.aiCaptionZh || previewCaption || photoDetails?.aiCaption }}</dd></div>
+                  <div v-if="photoDetails?.baseCaption || previewBaseCaption" class="info-text"><dt>基础描述</dt><dd>{{ photoDetails?.baseCaptionZh || previewBaseCaption || photoDetails?.baseCaption }}</dd></div>
+                  <div v-if="photoDetails?.baseCaptionZh && photoDetails.baseCaption" class="info-text"><dt>基础描述英文原文</dt><dd>{{ photoDetails.baseCaption }}</dd></div>
+                  <div v-if="photoDetails?.aiCaption || previewCaption" class="info-text"><dt>高级描述</dt><dd>{{ photoDetails?.aiCaptionZh || previewCaption || photoDetails?.aiCaption }}</dd></div>
                   <div v-if="photoDetails?.aiCaptionZh && photoDetails.aiCaption" class="info-text"><dt>英文原文</dt><dd>{{ photoDetails.aiCaption }}</dd></div>
                   <div v-if="photoDetails?.ocrText || currentPhoto.ocrText" class="info-text"><dt>识别文字</dt><dd>{{ photoDetails?.ocrText || currentPhoto.ocrText }}</dd></div>
                   <div v-if="photoDetails?.tags.length" class="info-text"><dt>标签</dt><dd>{{ photoDetails.tags.map(tag => tag.name).filter(Boolean).join('、') }}</dd></div>
@@ -473,7 +480,7 @@ onUnmounted(() => {
                 </dl>
                 <p v-if="detailStatus === 'loading'" role="status">正在读取照片详情…</p>
                 <p v-else-if="detailStatus === 'failed'" role="status">无法读取完整照片详情。</p>
-                <p v-else-if="!photoDetails?.aiCaption && !previewCaption && !photoDetails?.ocrText && !currentPhoto.ocrText && !photoDetails?.tags.length && !photoDetails?.people.length">暂无识别信息。</p>
+                <p v-else-if="!previewBaseCaption && !photoDetails?.baseCaption && !photoDetails?.aiCaption && !previewCaption && !photoDetails?.ocrText && !currentPhoto.ocrText && !photoDetails?.tags.length && !photoDetails?.people.length">暂无识别信息。</p>
               </section>
               <section v-if="currentPhoto.note" class="info-section">
                 <h3>备注</h3>
@@ -762,6 +769,7 @@ onUnmounted(() => {
   color: #fff;
   text-align: center;
 }
+.advanced-caption-toggle { --el-checkbox-text-color: #e4e7ed; margin-right: 0; }
 .caption-bar span { color: #bbb; font-size: 12px; }
 .caption-bar p { margin: 4px 0 0; overflow-wrap: anywhere; }
 .zoom-status {

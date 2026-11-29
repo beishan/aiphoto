@@ -24,12 +24,13 @@ const loadingMore = ref(false)
 const selectMode = ref(false)
 const selectedIds = ref<Set<number>>(new Set())
 const indexingSelected = ref(false)
+const advancedCaption = ref(false)
 
 async function indexSelectedPhotos() {
   if (!selectedIds.value.size || indexingSelected.value) return
   indexingSelected.value = true
   try {
-    const { data } = await photoApi.indexSelected([...selectedIds.value])
+    const { data } = await photoApi.indexSelected([...selectedIds.value], advancedCaption.value)
     message.success(`已提交 AI 索引任务 #${data.taskId}，共 ${data.count} 张，可在设置的任务与日志中查看`)
   } catch (error: any) {
     message.error(error?.response?.data?.message || '提交 AI 索引失败')
@@ -387,6 +388,7 @@ async function handleToggleFavorite(photoId: number) {
           </svg>
         </el-button>
         <span class="toolbar-title">已选择 {{ selectedIds.size }} 项</span>
+        <el-checkbox v-model="advancedCaption" :disabled="indexingSelected" title="额外运行 BLIP-2">高级描述</el-checkbox>
         <el-button :loading="indexingSelected" :disabled="!selectedIds.size" @click="indexSelectedPhotos">AI 索引</el-button>
         <div class="toolbar-actions">
           <el-button class="toolbar-btn text-btn" text @click="selectAll">全选</el-button>

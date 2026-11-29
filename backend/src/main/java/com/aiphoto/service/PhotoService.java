@@ -162,6 +162,7 @@ public class PhotoService {
                 + (photo.isFacesIndexed() ? 1 : 0)
                 + (photo.isTagsIndexed() ? 1 : 0)
                 + (photo.isCaptionIndexed() ? 1 : 0)
+                + (photo.getBaseCaption() != null ? 1 : 0)
                 + (photo.isOcrIndexed() ? 1 : 0));
         return dto;
     }
@@ -181,6 +182,8 @@ public class PhotoService {
         dto.setNote(photo.getNote());
         dto.setAiCaption(photo.getAiCaption());
         dto.setAiCaptionZh(photo.getAiCaptionZh());
+        dto.setBaseCaption(photo.getBaseCaption());
+        dto.setBaseCaptionZh(photo.getBaseCaptionZh());
         dto.setWidth(photo.getWidth());
         dto.setHeight(photo.getHeight());
         dto.setFileSize(photo.getFileSize());
@@ -559,6 +562,8 @@ public class PhotoService {
         dto.setNote(photo.getNote());
         dto.setAiCaption(photo.getAiCaption());
         dto.setAiCaptionZh(photo.getAiCaptionZh());
+        dto.setBaseCaption(photo.getBaseCaption());
+        dto.setBaseCaptionZh(photo.getBaseCaptionZh());
         dto.setWidth(photo.getWidth());
         dto.setHeight(photo.getHeight());
         dto.setFileSize(photo.getFileSize());

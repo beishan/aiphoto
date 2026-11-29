@@ -17,6 +17,45 @@ import org.junit.jupiter.api.Test;
 
 class PhotoIndexingServiceTest {
     @Test
+    void advancedCaptionIsOptInAndDoesNotReplaceTheBaseCaption() throws Exception {
+        var client = mock(AiServiceClient.class);
+        var photos = mock(PhotoRepository.class);
+        var tasks = mock(AiTaskRepository.class);
+        var storage = mock(LocalStorageService.class);
+        var writer = mock(IndexResultService.class);
+        var service = new PhotoIndexingService(client, photos, tasks,
+                mock(ProgressWebSocketHandler.class), storage, mock(SettingService.class), writer, new ObjectMapper());
+        var task = new AiTask();
+        task.setId(21L);
+        task.setType(AiTask.TaskType.INDEX);
+        var photo = new Photo();
+        photo.setFilePath("cat.jpg");
+        photo.setOriginalFilename("cat.jpg");
+        var models = new AiServiceClient.ModelOverview();
+        models.setModels(List.of(state("blip_base"), state("blip")));
+        var base = new AiServiceClient.CaptionResponse();
+        base.setCaption("A cat");
+        var advanced = new AiServiceClient.CaptionResponse();
+        advanced.setCaption("A cat resting on a wooden chair");
+        byte[] image = {1};
+        when(client.modelStatus()).thenReturn(models);
+        when(tasks.findById(21L)).thenReturn(Optional.of(task));
+        when(photos.findById(1L)).thenReturn(Optional.of(photo));
+        when(storage.downloadBytes("cat.jpg")).thenReturn(image);
+        when(client.baseCaption(image, "cat.jpg")).thenReturn(base);
+        when(client.caption(image, "cat.jpg")).thenReturn(advanced);
+
+        service.indexPhotos(21L, List.of(1L), 1L, false);
+        verify(writer).saveBaseCaption(1L, base.getCaption());
+        verify(client, never()).caption(any(), any());
+
+        service.indexPhotos(21L, List.of(1L), 1L, true);
+        verify(writer, times(2)).saveBaseCaption(1L, base.getCaption());
+        verify(writer).saveCaption(1L, advanced.getCaption());
+        assertThat(task.getStatus()).isEqualTo(AiTask.TaskStatus.COMPLETED);
+    }
+
+    @Test
     void translatesExistingCaptionWithoutReadingOrReanalyzingPhoto() throws Exception {
         var client = mock(AiServiceClient.class);
         var photos = mock(PhotoRepository.class);
@@ -144,19 +183,19 @@ class PhotoIndexingServiceTest {
         var task = new AiTask(); task.setId(7L); task.setType(AiTask.TaskType.INDEX);
         when(tasks.findById(7L)).thenReturn(Optional.of(task));
         var first = java.util.stream.LongStream.rangeClosed(1, 100).boxed().toList();
-        when(photos.pendingIndexIds(eq(0L), eq(101L), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(first);
-        when(photos.pendingIndexIds(eq(100L), eq(101L), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(List.of(101L));
-        when(photos.pendingIndexIds(eq(101L), eq(101L), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(List.of());
+        when(photos.pendingIndexIds(eq(0L), eq(101L), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(first);
+        when(photos.pendingIndexIds(eq(100L), eq(101L), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(List.of(101L));
+        when(photos.pendingIndexIds(eq(101L), eq(101L), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(List.of());
         var mapper = new ObjectMapper();
         var service = new PhotoIndexingService(client, photos, tasks, mock(ProgressWebSocketHandler.class),
                 mock(LocalStorageService.class), mock(SettingService.class), mock(IndexResultService.class), mapper);
-        service.indexPendingPhotos(7L, new PhotoIndexingService.IndexPlan(101, 101, true, false, false, false, false, false), 1L);
+        service.indexPendingPhotos(7L, new PhotoIndexingService.IndexPlan(101, 101, true, false, false, false, false, false, false), 1L);
         var result = mapper.readTree(task.getResultJson());
         assertThat(result.get("failed").asInt()).isEqualTo(101);
         assertThat(result.get("failures").size()).isEqualTo(100);
         assertThat(result.get("failuresTruncated").asBoolean()).isTrue();
         assertThat(task.getProgress()).isEqualTo(100);
-        verify(photos, times(3)).pendingIndexIds(anyLong(), eq(101L), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false),
+        verify(photos, times(3)).pendingIndexIds(anyLong(), eq(101L), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false),
                 argThat(page -> page.getPageSize() == 100 && page.getOffset() == 0));
     }
 

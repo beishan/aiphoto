@@ -23,7 +23,7 @@ from models.yolo_model import YOLOModel
 
 logger = logging.getLogger(__name__)
 
-MODEL_TYPES = ("clip", "insightface", "yolo", "blip", "ocr", "translation")
+MODEL_TYPES = ("clip", "insightface", "yolo", "blip", "ocr", "translation", "blip_base")
 
 
 class ModelManager:
@@ -85,6 +85,7 @@ class ModelManager:
             "clip": {"enabled": True, "path": "chinese-clip/clip_cn_vit-b-16.pt"},
             "insightface": {"enabled": True, "path": "insightface/models/buffalo_l"},
             "yolo": {"enabled": True, "path": "ultralytics/yolov8n.pt"},
+            "blip_base": {"enabled": False, "path": "blip-base"},
             "blip": {"enabled": False, "path": "blip2"},
             "translation": {"enabled": False, "path": "opus-mt-en-zh", "device": "cpu"},
             "ocr": {"enabled": False, "path": "tesseract-zh-en", "device": "cpu"},
@@ -163,6 +164,10 @@ class ModelManager:
                     self.models[name] = model
                 elif name == "yolo":
                     self.models[name] = YOLOModel(str(path), device=device)
+                elif name == "blip_base":
+                    from models.blip_base_model import BLIPBaseModel
+
+                    self.models[name] = BLIPBaseModel(str(path), device)
                 elif name == "translation":
                     self.models[name] = TranslationModel(str(path), device)
                 elif name == "ocr":

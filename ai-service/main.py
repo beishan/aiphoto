@@ -31,7 +31,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="aiphoto AI Service",
     description="AI inference service for Chinese-CLIP, InsightFace, YOLOv8, and BLIP-2",
-    version=os.getenv("APP_VERSION", "0.26.69"),
+    version=os.getenv("APP_VERSION", "0.26.70"),
     lifespan=lifespan,
 )
 
@@ -173,6 +173,12 @@ def classify(file: UploadFile = File(...)):
 def recognize_text(file: UploadFile = File(...)):
     data = file.file.read()
     return {"text": infer("ocr", lambda model: model.recognize(data, file.filename or ""))}
+
+
+@app.post("/ai/caption-base", response_model=CaptionResponse)
+def caption_base(file: UploadFile = File(...)):
+    data = file.file.read()
+    return CaptionResponse(caption=infer("blip_base", lambda model: model.generate_caption(data, file.filename or "")))
 
 
 @app.post("/ai/caption", response_model=CaptionResponse)

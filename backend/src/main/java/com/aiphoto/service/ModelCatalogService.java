@@ -16,6 +16,8 @@ public class ModelCatalogService {
     private static final String TRANSLATION_URL = "https://huggingface.co/Helsinki-NLP/opus-mt-en-zh/resolve/"
             + "408d9bc410a388e1d9aef112a2daba955b945255/";
     private static final String OCR_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/";
+    private static final String BASE_URL = "https://huggingface.co/Salesforce/blip-image-captioning-base/resolve/"
+            + "a0ad1e4f8184ed95d6f80053778ca5b33aa31f5f/";
     private static final String BLIP_ID = "blip2-opt-2.7b";
     private static final String BLIP_SOURCE = "Salesforce/" + BLIP_ID;
     private static final String BLIP_URL = "https://huggingface.co/" + BLIP_SOURCE
@@ -25,6 +27,11 @@ public class ModelCatalogService {
     record DownloadFile(String filename, String url) {}
 
     List<DownloadFile> getDownloadFiles(String modelId) {
+        if ("blip-base".equals(modelId)) {
+            return List.of("config.json", "preprocessor_config.json", "vocab.txt", "tokenizer_config.json",
+                    "special_tokens_map.json", "model.safetensors").stream()
+                    .map(file -> new DownloadFile(file, BASE_URL + file)).toList();
+        }
         if ("opus-mt-en-zh".equals(modelId)) {
             return List.of("config.json", "generation_config.json", "tokenizer_config.json",
                     "source.spm", "target.spm", "vocab.json", "pytorch_model.bin").stream()
@@ -47,7 +54,8 @@ public class ModelCatalogService {
         FACE_DETECTION("face_detection", "人脸检测模型", "InsightFace Detection", "vision"),
         FACE_RECOGNITION("face_recognition", "人脸识别模型", "InsightFace Recognition", "vision"),
         IMAGE_CLASSIFICATION("image_classification", "图片分类模型", "YOLOv8 Classification", "vision"),
-        IMAGE_CAPTION("image_caption", "图片描述模型", "BLIP-2 Caption", "vision"),
+        IMAGE_CAPTION("image_caption", "基础图片描述", "BLIP Base", "vision"),
+        ADVANCED_CAPTION("advanced_caption", "高级图片描述", "BLIP-2 OPT 2.7B", "vision"),
         TRANSLATION("caption_translation", "图片描述英译中", "OPUS-MT en-zh", "vision"),
         OCR("ocr", "OCR 文字识别模型", "Tesseract OCR", "vision"),
         IMAGE_VECTOR("image_vector", "图片向量模型", "Chinese-CLIP", "embedding"),
@@ -110,7 +118,9 @@ public class ModelCatalogService {
                         OCR_URL + "chi_sim.traineddata", "tesseract-zh-en", 0, "tesseract-ocr/tessdata_fast"),
                 online("opus-mt-en-zh", "OPUS-MT 英译中", ModelType.TRANSLATION,
                         TRANSLATION_URL + "config.json", "opus-mt-en-zh", 315_000_000, "Helsinki-NLP/opus-mt-en-zh"),
-                online(BLIP_ID, "BLIP-2 OPT 2.7B", ModelType.IMAGE_CAPTION,
+                online("blip-base", "BLIP Base", ModelType.IMAGE_CAPTION,
+                        BASE_URL + "config.json", "blip-base", 991_000_000, "Salesforce"),
+                online(BLIP_ID, "BLIP-2 OPT 2.7B", ModelType.ADVANCED_CAPTION,
                         BLIP_URL + "config.json", BLIP_ID, BLIP_DOWNLOAD_BYTES, BLIP_SOURCE)
         );
     }
@@ -124,7 +134,7 @@ public class ModelCatalogService {
                 Map.entry("installedArtifact", ModelArtifactService.artifactPath(modelName, filename)),
                 Map.entry("typeLabel", type.getLabel()), Map.entry("version", "官方权重"),
                 Map.entry("size", size), Map.entry("device", "ocr".equals(modelName) ? "CPU" : "CPU/GPU"),
-                Map.entry("precision", "blip".equals(modelName) ? "GPU FP16 / CPU FP32" : "FP32"),
+                Map.entry("precision", modelName.startsWith("blip") ? "GPU FP16 / CPU FP32" : "FP32"),
                 Map.entry("performance", "取决于硬件"), Map.entry("source", source),
                 Map.entry("url", url), Map.entry("filename", filename));
     }
@@ -139,7 +149,8 @@ public class ModelCatalogService {
             case "object_detection", "image_classification" -> "yolo";
             case "caption_translation" -> "translation";
             case "ocr" -> "ocr";
-            case "image_caption" -> "blip";
+            case "image_caption" -> "blip_base";
+            case "advanced_caption" -> "blip";
             default -> null; // Not directly supported by AI service yet
         };
     }

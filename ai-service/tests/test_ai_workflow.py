@@ -121,7 +121,7 @@ class ModelAndApiTests(unittest.TestCase):
     def setUp(self):
         self.manager = self.manager_module.ModelManager()
         self.manager.config = {name: {"enabled": False, "path": name}
-                               for name in ("clip", "insightface", "yolo", "blip", "ocr", "translation")}
+                               for name in ("clip", "insightface", "yolo", "blip", "ocr", "translation", "blip_base")}
         self.api.model_manager = self.manager
 
     def test_failed_activation_keeps_previous_configuration(self):

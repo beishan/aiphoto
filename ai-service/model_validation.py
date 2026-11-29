@@ -31,6 +31,10 @@ def validate_model_path(name: str, path: Path) -> None:
             weights = path / filename
             if not weights.is_file() or weights.stat().st_size == 0:
                 raise ValueError(f"OCR 模型目录缺少 {filename}")
+    elif name == "blip_base":
+        for filename in ("config.json", "preprocessor_config.json", "vocab.txt", "model.safetensors"):
+            if not (path / filename).is_file():
+                raise ValueError(f"BLIP Base 模型目录缺少 {filename}")
     elif name == "blip":
         for filename in ("config.json", "preprocessor_config.json", "tokenizer_config.json"):
             config = path / filename

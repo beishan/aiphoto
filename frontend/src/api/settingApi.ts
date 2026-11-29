@@ -1,6 +1,6 @@
 import http from './http'
 
-export type ModelName = 'clip' | 'insightface' | 'yolo' | 'blip' | 'ocr' | 'translation'
+export type ModelName = 'clip' | 'insightface' | 'yolo' | 'blip' | 'blip_base' | 'ocr' | 'translation'
 export type ModelDevice = 'auto' | 'cpu' | 'gpu'
 
 export interface ModelStatus {

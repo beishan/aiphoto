@@ -91,6 +91,10 @@ public class AiServiceClient {
     /**
      * Generate caption using BLIP-2.
      */
+    public CaptionResponse baseCaption(byte[] imageData, String filename) {
+        return postImage("/ai/caption-base", imageData, filename, CaptionResponse.class);
+    }
+
     public CaptionResponse caption(byte[] imageData, String filename) {
         return postImage("/ai/caption", imageData, filename, CaptionResponse.class);
     }
