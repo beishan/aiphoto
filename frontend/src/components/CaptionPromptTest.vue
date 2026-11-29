@@ -6,7 +6,10 @@ import { albumApi } from '@/api/albumApi'
 import { hideImages } from '@/composables/imageVisibility'
 import type { Album, Photo } from '@/types'
 
-type CaptionModel = 'qwen_caption' | 'qwen_abliterated'
+type CaptionModel = 'qwen_caption' | 'qwen_abliterated' | 'gemma_caption'
+const modelLabels: Record<CaptionModel, string> = {
+  qwen_caption: 'Qwen 原版', qwen_abliterated: 'Qwen 社区版', gemma_caption: 'Gemma 3 4B 社区版',
+}
 interface TestResult { photo: Photo; status: 'waiting' | 'running' | 'completed' | 'failed'; text: string }
 interface TestRound { model: CaptionModel; prompt: string; results: TestResult[] }
 const props = defineProps<{ show: boolean; model: CaptionModel; prompt: string }>()
@@ -108,7 +111,7 @@ function useRound(round: TestRound) {
   <el-dialog :model-value="show" append-to-body title="详细描述指令测试" width="min(1040px, 96vw)"
     @update:model-value="emit('update:show', $event)">
     <div class="prompt-test">
-      <p class="test-help">当前模型：{{ model === 'qwen_caption' ? 'Qwen 原版' : 'Qwen 社区版' }}。测试结果仅用于比较，选择某一轮后才会保存指令。</p>
+      <p class="test-help">当前模型：{{ modelLabels[model] }}。测试结果仅用于比较，选择某一轮后才会保存指令。</p>
       <section>
         <div class="section-heading">
           <strong>选择照片</strong>
@@ -145,7 +148,7 @@ function useRound(round: TestRound) {
         <h3>测试记录</h3>
         <article v-for="(round, index) in rounds" :key="rounds.length - index" class="round-card">
           <div class="section-heading">
-            <strong>第 {{ rounds.length - index }} 轮 · {{ round.model === 'qwen_caption' ? 'Qwen 原版' : 'Qwen 社区版' }}</strong>
+            <strong>第 {{ rounds.length - index }} 轮 · {{ modelLabels[round.model] }}</strong>
             <el-button link type="primary" @click="useRound(round)">选用此轮指令</el-button>
           </div>
           <p class="round-prompt">{{ round.prompt }}</p>

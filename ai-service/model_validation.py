@@ -39,6 +39,10 @@ def validate_model_path(name: str, path: Path) -> None:
         for filename in ("ggml-model-Q4_K_M.gguf", "mmproj-ggml-model-f16.gguf"):
             if not (path / filename).is_file() or (path / filename).stat().st_size == 0:
                 raise ValueError(f"Qwen 社区模型目录缺少 {filename}")
+    elif name == "gemma_caption":
+        for filename in ("gemma-3-4b-it-null-space-abliterated-q4_k_m.gguf", "mmproj-gemma-3-4b-f16.gguf"):
+            if not (path / filename).is_file() or (path / filename).stat().st_size == 0:
+                raise ValueError(f"Gemma 模型目录缺少 {filename}")
     elif name == "blip_base":
         for filename in ("config.json", "preprocessor_config.json", "vocab.txt", "model.safetensors"):
             if not (path / filename).is_file():

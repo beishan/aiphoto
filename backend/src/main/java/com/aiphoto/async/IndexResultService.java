@@ -216,6 +216,14 @@ public class IndexResultService {
         photoRepository.save(photo);
     }
 
+    @Transactional
+    public void saveGemmaCaption(Long id, String caption) {
+        if (caption == null || caption.isBlank()) throw new IllegalArgumentException("Gemma 详细描述为空");
+        Photo photo = locked(id);
+        photo.setDetailedCaptionGemma(caption);
+        photoRepository.save(photo);
+    }
+
     private Photo locked(Long id) {
         return photoRepository.findForIndexing(id)
                 .orElseThrow(() -> new IllegalArgumentException("照片不存在或已删除"));

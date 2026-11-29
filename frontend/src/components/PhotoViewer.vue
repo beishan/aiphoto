@@ -40,6 +40,7 @@ const previewCaption = ref<string | null>(null)
 const previewBaseCaption = ref<string | null>(null)
 const previewDetailedCaption = ref<string | null>(null)
 const previewCommunityCaption = ref<string | null>(null)
+const previewGemmaCaption = ref<string | null>(null)
 const showAiPicker = ref(false)
 const selectedAiStages = ref<string[]>([])
 const showAiChat = ref(false)
@@ -167,6 +168,7 @@ const aiStageOptions = [
   { value: 'blip', label: '高级描述' },
   { value: 'qwen_caption', label: 'Qwen 原版详细描述' },
   { value: 'qwen_abliterated', label: '社区版详细描述' },
+  { value: 'gemma_caption', label: 'Gemma 详细描述' },
 ]
 const completedAiIndexes = ref(0)
 const indexTasks = ref<Record<number, number>>({})
@@ -196,6 +198,7 @@ watch([() => props.show, () => currentPhoto.value?.id, indexRefresh], async ([sh
   previewBaseCaption.value = show ? (currentPhoto.value?.baseCaptionZh || currentPhoto.value?.baseCaption) ?? null : null
   previewDetailedCaption.value = show ? currentPhoto.value?.detailedCaption ?? null : null
   previewCommunityCaption.value = show ? currentPhoto.value?.detailedCaptionAbliterated ?? null : null
+  previewGemmaCaption.value = show ? currentPhoto.value?.detailedCaptionGemma ?? null : null
   completedAiIndexes.value = 0
   if (!show || !id) return
   try {
@@ -205,6 +208,7 @@ watch([() => props.show, () => currentPhoto.value?.id, indexRefresh], async ([sh
       previewBaseCaption.value = data.baseCaptionZh || data.baseCaption || null
       previewDetailedCaption.value = data.detailedCaption ?? null
       previewCommunityCaption.value = data.detailedCaptionAbliterated ?? null
+      previewGemmaCaption.value = data.detailedCaptionGemma ?? null
       completedAiIndexes.value = data.completedAiIndexes ?? 0
     }
   } catch { /* Keep the caption already present in the photo list. */ }
@@ -580,9 +584,10 @@ onUnmounted(() => {
               <span>{{ Math.round(imageScale * 100) }}% · 滚轮缩放<span v-if="imageScale > 1"> · 左键拖动</span></span>
               <button v-if="imageScale > 1" type="button" @click="resetImageTransform">重置</button>
             </div>
-            <div v-if="previewDetailedCaption || previewCommunityCaption || previewBaseCaption || previewCaption" class="caption-bar" aria-label="AI 图片描述">
+            <div v-if="previewDetailedCaption || previewCommunityCaption || previewGemmaCaption || previewBaseCaption || previewCaption" class="caption-bar" aria-label="AI 图片描述">
               <p v-if="previewDetailedCaption"><span>Qwen 原版详细描述</span> {{ previewDetailedCaption }}</p>
               <p v-if="previewCommunityCaption"><span>Qwen 社区版详细描述</span> {{ previewCommunityCaption }}</p>
+              <p v-if="previewGemmaCaption"><span>Gemma 详细描述</span> {{ previewGemmaCaption }}</p>
               <p v-if="previewBaseCaption"><span>基础描述</span> {{ previewBaseCaption }}</p>
               <p v-if="previewCaption"><span>高级描述</span> {{ previewCaption }}</p>
             </div>
@@ -609,6 +614,7 @@ onUnmounted(() => {
                 <dl>
                   <div v-if="photoDetails?.detailedCaption || previewDetailedCaption" class="info-text"><dt>Qwen 原版详细描述</dt><dd>{{ previewDetailedCaption || photoDetails?.detailedCaption }}</dd></div>
                   <div v-if="photoDetails?.detailedCaptionAbliterated || previewCommunityCaption" class="info-text"><dt>Qwen 社区版详细描述</dt><dd>{{ previewCommunityCaption || photoDetails?.detailedCaptionAbliterated }}</dd></div>
+                  <div v-if="photoDetails?.detailedCaptionGemma || previewGemmaCaption" class="info-text"><dt>Gemma 详细描述</dt><dd>{{ previewGemmaCaption || photoDetails?.detailedCaptionGemma }}</dd></div>
                   <div v-if="photoDetails?.baseCaption || previewBaseCaption" class="info-text"><dt>基础描述</dt><dd>{{ photoDetails?.baseCaptionZh || previewBaseCaption || photoDetails?.baseCaption }}</dd></div>
                   <div v-if="photoDetails?.baseCaptionZh && photoDetails.baseCaption" class="info-text"><dt>基础描述英文原文</dt><dd>{{ photoDetails.baseCaption }}</dd></div>
                   <div v-if="photoDetails?.aiCaption || previewCaption" class="info-text"><dt>高级描述</dt><dd>{{ photoDetails?.aiCaptionZh || previewCaption || photoDetails?.aiCaption }}</dd></div>
@@ -619,7 +625,7 @@ onUnmounted(() => {
                 </dl>
                 <p v-if="detailStatus === 'loading'" role="status">正在读取照片详情…</p>
                 <p v-else-if="detailStatus === 'failed'" role="status">无法读取完整照片详情。</p>
-                <p v-else-if="!previewDetailedCaption && !previewCommunityCaption && !photoDetails?.detailedCaption && !photoDetails?.detailedCaptionAbliterated && !previewBaseCaption && !photoDetails?.baseCaption && !photoDetails?.aiCaption && !previewCaption && !photoDetails?.ocrText && !currentPhoto.ocrText && !photoDetails?.tags.length && !photoDetails?.people.length">暂无识别信息。</p>
+                <p v-else-if="!previewDetailedCaption && !previewCommunityCaption && !previewGemmaCaption && !photoDetails?.detailedCaption && !photoDetails?.detailedCaptionAbliterated && !photoDetails?.detailedCaptionGemma && !previewBaseCaption && !photoDetails?.baseCaption && !photoDetails?.aiCaption && !previewCaption && !photoDetails?.ocrText && !currentPhoto.ocrText && !photoDetails?.tags.length && !photoDetails?.people.length">暂无识别信息。</p>
               </section>
               <section v-if="currentPhoto.note" class="info-section">
                 <h3>备注</h3>

@@ -151,7 +151,7 @@ public interface PhotoRepository extends JpaRepository<Photo, Long>, org.springf
     List<Photo> findAllByVectorSimilarity(@Param("query_vector") String queryVector,
             @Param("threshold") double threshold);
 
-    @Query(value = "SELECT * FROM photos WHERE deleted_at IS NULL AND (to_tsvector('simple', coalesce(note, '') || ' ' || coalesce(ai_caption, '')) @@ plainto_tsquery('simple', :query) OR strpos(lower(ocr_text), lower(btrim(:query))) > 0 OR strpos(ai_caption_zh, btrim(:query)) > 0 OR strpos(detailed_caption, btrim(:query)) > 0 OR strpos(base_caption_zh, btrim(:query)) > 0 OR strpos(lower(base_caption), lower(btrim(:query))) > 0)", nativeQuery = true)
+    @Query(value = "SELECT * FROM photos WHERE deleted_at IS NULL AND (to_tsvector('simple', coalesce(note, '') || ' ' || coalesce(ai_caption, '')) @@ plainto_tsquery('simple', :query) OR strpos(lower(ocr_text), lower(btrim(:query))) > 0 OR strpos(ai_caption_zh, btrim(:query)) > 0 OR strpos(detailed_caption, btrim(:query)) > 0 OR strpos(detailed_caption_gemma, btrim(:query)) > 0 OR strpos(base_caption_zh, btrim(:query)) > 0 OR strpos(lower(base_caption), lower(btrim(:query))) > 0)", nativeQuery = true)
     Page<Photo> fullTextSearch(@Param("query") String query, Pageable pageable);
 
     @Query(value = "SELECT EXTRACT(YEAR FROM exif_date) as year, EXTRACT(MONTH FROM exif_date) as month, COUNT(*) as count FROM photos WHERE deleted_at IS NULL AND exif_date IS NOT NULL AND in_timeline = true GROUP BY year, month ORDER BY year DESC, month DESC", nativeQuery = true)

@@ -19,6 +19,33 @@ import org.junit.jupiter.api.Test;
 
 class PhotoChatServiceTest {
     @Test
+    void promptTestUsesGemmaWithTheSelectedPrompt() throws Exception {
+        var photos = mock(PhotoRepository.class);
+        var storage = mock(LocalStorageService.class);
+        var ai = mock(AiServiceClient.class);
+        var results = mock(IndexResultService.class);
+        var photo = new Photo();
+        photo.setFilePath("photo.jpg");
+        photo.setOriginalFilename("photo.jpg");
+        var state = new AiServiceClient.ModelState();
+        state.setName("gemma_caption");
+        state.setEnabled(true);
+        var overview = new AiServiceClient.ModelOverview();
+        overview.setModels(List.of(state));
+        var answer = new AiServiceClient.CaptionResponse();
+        answer.setCaption("Gemma 测试描述");
+        byte[] bytes = {1};
+        when(photos.findById(1L)).thenReturn(Optional.of(photo));
+        when(storage.downloadBytes("photo.jpg")).thenReturn(bytes);
+        when(ai.modelStatus()).thenReturn(overview);
+        when(ai.gemmaCaption(bytes, "photo.jpg", "描述衣着")).thenReturn(answer);
+        var service = new PhotoChatService(photos, storage, ai, results, new ObjectMapper());
+
+        assertEquals("Gemma 测试描述", service.testCaption(1L, "gemma_caption", "描述衣着"));
+        org.mockito.Mockito.verifyNoInteractions(results);
+    }
+
+    @Test
     void testsChosenModelAndPromptWithoutSavingDescription() throws Exception {
         var photos = mock(PhotoRepository.class);
         var storage = mock(LocalStorageService.class);

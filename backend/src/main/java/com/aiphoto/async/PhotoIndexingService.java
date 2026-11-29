@@ -111,7 +111,7 @@ public class PhotoIndexingService {
     public record IndexPlan(long maxId, long total, boolean clipLarge, boolean clip, boolean faces, boolean tags, boolean caption, boolean ocr, boolean translation, boolean baseCaption, boolean detailed) {}
 
     public void validateSelectedStages(List<String> stages) {
-        var allowed = java.util.Set.of("clip", "clip_large", "insightface", "yolo", "ocr", "blip_base", "blip", "qwen_caption", "qwen_abliterated");
+        var allowed = java.util.Set.of("clip", "clip_large", "insightface", "yolo", "ocr", "blip_base", "blip", "qwen_caption", "qwen_abliterated", "gemma_caption");
         if (stages.isEmpty() || stages.stream().anyMatch(stage -> stage == null || !allowed.contains(stage))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择有效的 AI 检测项目");
         }
@@ -218,6 +218,9 @@ public class PhotoIndexingService {
                     if (selected != null && selected.contains("qwen_abliterated")) {
                         stages.put("qwen_abliterated", stageStatus(models.enabled("qwen_abliterated"), false));
                     }
+                    if (selected != null && selected.contains("gemma_caption")) {
+                        stages.put("gemma_caption", stageStatus(models.enabled("gemma_caption"), false));
+                    }
                     if (models.enabled("translation")) {
                         stages.put("translation", stageStatus(true, photo.getAiCaptionZh() != null));
                     }
@@ -228,7 +231,7 @@ public class PhotoIndexingService {
                         }
                     }
                     try {
-                        boolean needsImage = List.of("clip", "clip_large", "insightface", "yolo", "ocr", "blip_base", "blip", "qwen_caption", "qwen_abliterated").stream()
+                        boolean needsImage = List.of("clip", "clip_large", "insightface", "yolo", "ocr", "blip_base", "blip", "qwen_caption", "qwen_abliterated", "gemma_caption").stream()
                                 .anyMatch(key -> "pending".equals(stages.get(key)));
                         if (needsImage) {
                             report(task, total, processed, succeeded, failed, id, photo.getOriginalFilename(),
@@ -292,6 +295,12 @@ public class PhotoIndexingService {
                             stage(errors, stages, "qwen_abliterated", () -> resultService.saveCommunityCaption(id,
                                     aiServiceClient.communityCaption(data, filename, requestingUserId == null ? null
                                             : settingService.getSetting(requestingUserId, "ai_qwen_abliterated_prompt")).getCaption()));
+                        }
+                        if ("pending".equals(stages.get("gemma_caption"))) {
+                            report(task, total, processed, succeeded, failed, id, filename, "生成 Gemma 详细描述", "gemma_caption", stages, failures);
+                            stage(errors, stages, "gemma_caption", () -> resultService.saveGemmaCaption(id,
+                                    aiServiceClient.gemmaCaption(data, filename, requestingUserId == null ? null
+                                            : settingService.getSetting(requestingUserId, "ai_gemma_caption_prompt")).getCaption()));
                         }
                         if (selected == null && models.enabled("translation") && photo.getBaseCaptionZh() == null) {
                             Photo saved = "completed".equals(stages.get("blip_base"))

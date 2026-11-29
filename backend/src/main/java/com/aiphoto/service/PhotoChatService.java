@@ -23,7 +23,7 @@ public class PhotoChatService {
     public record Message(String role, String content) {}
 
     public String testCaption(Long id, String model, String prompt) throws Exception {
-        if (model == null || !List.of("qwen_caption", "qwen_abliterated").contains(model)
+        if (model == null || !List.of("qwen_caption", "qwen_abliterated", "gemma_caption").contains(model)
                 || prompt == null || prompt.isBlank() || prompt.length() > 2000) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择有效的模型并输入 1 至 2000 字的指令");
         }
@@ -33,9 +33,12 @@ public class PhotoChatService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请先在模型管理启用所选模型");
         }
         byte[] data = storage.downloadBytes(photo.getFilePath());
-        var response = "qwen_caption".equals(model)
-                ? ai.detailedCaption(data, photo.getOriginalFilename(), prompt)
-                : ai.communityCaption(data, photo.getOriginalFilename(), prompt);
+        var response = switch (model) {
+            case "qwen_caption" -> ai.detailedCaption(data, photo.getOriginalFilename(), prompt);
+            case "qwen_abliterated" -> ai.communityCaption(data, photo.getOriginalFilename(), prompt);
+            case "gemma_caption" -> ai.gemmaCaption(data, photo.getOriginalFilename(), prompt);
+            default -> throw new IllegalArgumentException("不支持的模型");
+        };
         if (response == null || response.getCaption() == null || response.getCaption().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "模型未返回描述");
         }

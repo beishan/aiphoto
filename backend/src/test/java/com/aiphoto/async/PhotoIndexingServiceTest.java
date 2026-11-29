@@ -17,6 +17,41 @@ import org.junit.jupiter.api.Test;
 
 class PhotoIndexingServiceTest {
     @Test
+    void selectedGemmaUsesItsPromptAndStoresSeparateCaption() throws Exception {
+        var client = mock(AiServiceClient.class);
+        var photos = mock(PhotoRepository.class);
+        var tasks = mock(AiTaskRepository.class);
+        var storage = mock(LocalStorageService.class);
+        var writer = mock(IndexResultService.class);
+        var settings = mock(SettingService.class);
+        var service = new PhotoIndexingService(client, photos, tasks,
+                mock(ProgressWebSocketHandler.class), storage, settings, writer, new ObjectMapper());
+        var task = new AiTask();
+        task.setId(32L);
+        task.setType(AiTask.TaskType.INDEX);
+        var photo = new Photo();
+        photo.setFilePath("photo.jpg");
+        photo.setOriginalFilename("photo.jpg");
+        var models = new AiServiceClient.ModelOverview();
+        models.setModels(List.of(state("gemma_caption"), state("qwen_caption")));
+        var answer = new AiServiceClient.CaptionResponse();
+        answer.setCaption("Gemma 结果");
+        byte[] image = {1};
+        when(tasks.findById(32L)).thenReturn(Optional.of(task));
+        when(photos.findById(1L)).thenReturn(Optional.of(photo));
+        when(storage.downloadBytes("photo.jpg")).thenReturn(image);
+        when(client.modelStatus()).thenReturn(models);
+        when(settings.getSetting(1L, "ai_gemma_caption_prompt")).thenReturn("描述衣着");
+        when(client.gemmaCaption(image, "photo.jpg", "描述衣着")).thenReturn(answer);
+
+        service.indexSelectedStages(32L, List.of(1L), 1L, List.of("gemma_caption"));
+
+        verify(writer).saveGemmaCaption(1L, "Gemma 结果");
+        verify(client, never()).detailedCaption(any(), any(), any());
+        assertThat(task.getStatus()).isEqualTo(AiTask.TaskStatus.COMPLETED);
+    }
+
+    @Test
     void selectedCaptionModelsUseTheirOwnPromptsAndSaveSeparateResults() throws Exception {
         var client = mock(AiServiceClient.class);
         var photos = mock(PhotoRepository.class);

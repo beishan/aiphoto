@@ -103,6 +103,10 @@ public class AiServiceClient {
         return postImage("/ai/caption-detailed", data, filename, CaptionResponse.class, prompt, "prompt", "qwen_abliterated");
     }
 
+    public CaptionResponse gemmaCaption(byte[] data, String filename, String prompt) {
+        return postImage("/ai/caption-detailed", data, filename, CaptionResponse.class, prompt, "prompt", "gemma_caption");
+    }
+
     public CaptionResponse captionChat(byte[] data, String filename, String messages) {
         return postImage("/ai/caption-chat", data, filename, CaptionResponse.class, messages, "messages");
     }

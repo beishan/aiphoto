@@ -44,7 +44,7 @@ public class TaskController {
             if (legacy && ids.size() == 1 && previous.getResultJson() != null) {
                 var stagesNode = mapper.readTree(previous.getResultJson()).path("stages");
                 var selected = new java.util.ArrayList<String>();
-                for (String stage : List.of("clip", "clip_large", "insightface", "yolo", "ocr", "blip_base", "blip", "qwen_caption", "qwen_abliterated")) {
+                for (String stage : List.of("clip", "clip_large", "insightface", "yolo", "ocr", "blip_base", "blip", "qwen_caption", "qwen_abliterated", "gemma_caption")) {
                     String state = stagesNode.path(stage).asText("");
                     if (!state.isEmpty() && !List.of("disabled", "skipped").contains(state)) selected.add(stage);
                 }

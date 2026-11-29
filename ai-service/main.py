@@ -32,7 +32,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="aiphoto AI Service",
     description="AI inference service for Chinese-CLIP, InsightFace, YOLOv8, and BLIP-2",
-    version=os.getenv("APP_VERSION", "0.26.94"),
+    version=os.getenv("APP_VERSION", "0.26.95"),
     lifespan=lifespan,
 )
 
@@ -184,7 +184,7 @@ def recognize_text(file: UploadFile = File(...)):
 
 @app.post("/ai/caption-detailed", response_model=CaptionResponse)
 def caption_detailed(file: UploadFile = File(...), prompt: str | None = Form(default=None, max_length=2000),
-                     model: Literal["qwen_caption", "qwen_abliterated"] = Form(default="qwen_caption")):
+                     model: Literal["qwen_caption", "qwen_abliterated", "gemma_caption"] = Form(default="qwen_caption")):
     data = file.file.read()
     return CaptionResponse(caption=infer(model, lambda instance: instance.describe(data, file.filename or "", prompt)))
 
