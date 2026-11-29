@@ -165,6 +165,7 @@ public class PhotoService {
                 .orElseThrow(() -> new RuntimeException("Photo not found"));
 
         PhotoDetailDTO dto = new PhotoDetailDTO();
+        dto.setOcrText(photo.getOcrText());
         dto.setId(photo.getId());
         dto.setFilePath(photo.getFilePath());
         dto.setExifDate(photo.getExifDate());
@@ -214,6 +215,7 @@ public class PhotoService {
 
         // Load people
         List<FaceCluster> faces = faceClusterRepository.findByPhoto(photo);
+        dto.setFaceCount(faces.size());
         List<PersonDTO> peopleDTOs = faces.stream()
                 .filter(f -> f.getPerson() != null)
                 .map(FaceCluster::getPerson)

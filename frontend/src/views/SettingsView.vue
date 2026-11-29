@@ -480,27 +480,38 @@ function recordConfiguredModel(model: ModelStatus) {
 }
 
 
+const modelLoadErrors = ref<string[]>([])
+
 async function loadModels() {
   modelLoading.value = true
+  modelLoadErrors.value = []
   try {
-    const [statusRes, catalogRes, onlineRes, downloadsRes] = await Promise.all([
+    const [status, catalog, online, downloads] = await Promise.allSettled([
       settingApi.getModels(),
       settingApi.getModelCatalog(),
       settingApi.getOnlineModels(),
-      settingApi.getAllDownloads().catch(() => ({ data: {} })),
+      settingApi.getAllDownloads(),
     ])
-    modelRoot.value = statusRes.data.root
-    models.value = statusRes.data.models
-    configuredModels.value = statusRes.data.models.map(model => ({ ...model }))
-    modelCatalog.value = catalogRes.data
-    onlineModels.value = onlineRes.data
-    downloadTasks.value = Object.values(downloadsRes.data)
-    // Start polling if there are active downloads
-    if (downloadTasks.value.some(t => t.status === 'DOWNLOADING' || t.status === 'PENDING' || t.status === 'INSTALLING')) {
-      startDownloadPolling()
+    if (status.status === 'fulfilled') {
+      modelRoot.value = status.value.data.root
+      models.value = status.value.data.models
+      configuredModels.value = models.value.map(model => ({ ...model }))
+    } else {
+      modelLoadErrors.value.push('无法读取 AI 服务的本地模型状态，请检查 AI 服务是否正常运行。')
     }
-  } catch { /* ignore */ }
-  finally { modelLoading.value = false }
+    if (catalog.status === 'fulfilled') modelCatalog.value = catalog.value.data
+    else modelLoadErrors.value.push('无法读取模型类型目录。')
+    if (online.status === 'fulfilled') onlineModels.value = online.value.data
+    else modelLoadErrors.value.push('无法读取在线模型目录。')
+    if (downloads.status === 'fulfilled') {
+      downloadTasks.value = Object.values(downloads.value.data)
+      if (downloadTasks.value.some(task => ['DOWNLOADING', 'PENDING', 'INSTALLING'].includes(task.status))) {
+        startDownloadPolling()
+      }
+    } else modelLoadErrors.value.push('无法读取模型下载任务。')
+  } finally {
+    modelLoading.value = false
+  }
 }
 
 function startDownloadPolling() {
@@ -753,6 +764,36 @@ let taskDetailTimer: ReturnType<typeof setTimeout> | undefined
 const taskDetails = computed(() => {
   try { return JSON.parse(taskResult.value?.resultJson || '{}') }
   catch { return {} }
+})
+const stageLabels: Record<string, string> = {
+  storage: '读取照片', clip: '语义向量', insightface: '人脸与人物',
+  yolo: '物体与分类', ocr: 'OCR 文字', blip: '图片描述',
+}
+const stageStatusLabels: Record<string, string> = {
+  pending: '等待处理', running: '处理中', completed: '本次完成',
+  failed: '失败', existing: '已有索引', disabled: '模型未启用',
+}
+const taskPhoto = ref<Awaited<ReturnType<typeof photoApi.getDetail>>['data'] | null>(null)
+const taskPhotoError = ref(false)
+const resultPhotoId = computed(() => {
+  if (taskResult.value?.type !== 'INDEX' || !['COMPLETED', 'FAILED', 'STOPPED'].includes(taskResult.value.status)) return null
+  try {
+    const ids = JSON.parse(taskResult.value.photoIdsJson || '[]')
+    return Array.isArray(ids) && ids.length === 1 && Number.isSafeInteger(ids[0]) ? ids[0] : null
+  } catch { return null }
+})
+watch([resultPhotoId, taskResultVisible], async ([id, visible], _previous, onCleanup) => {
+  let active = true
+  onCleanup(() => { active = false })
+  taskPhoto.value = null
+  taskPhotoError.value = false
+  if (!id || !visible) return
+  try {
+    const { data } = await photoApi.getDetail(id)
+    if (active) taskPhoto.value = data
+  } catch {
+    if (active) taskPhotoError.value = true
+  }
 })
 const indexingSubmitting = ref(false)
 const indexingJob = ref<{ taskId: number; count: number } | null>(null)
@@ -1082,6 +1123,8 @@ const systemStorageFolders = computed(() => [
           ]" aria-label="模型管理分类" />
 
           <!-- Local Models Tab -->
+          <el-alert v-if="modelLoadErrors.length" type="warning" :closable="false" :title="modelLoadErrors.join(' ')" />
+          <el-button v-if="modelLoadErrors.length" :loading="modelLoading" @click="loadModels">重新读取模型</el-button>
           <div v-if="modelViewMode === 'local'" class="local-model-grid">
             <div v-for="item in modelCatalog" :id="'local-model-' + item.key" :key="item.key" class="panel-card model-type-card">
               <div class="model-type-header">
@@ -1391,6 +1434,21 @@ const systemStorageFolders = computed(() => [
               <p v-if="taskDetails.planned != null">计划 {{ taskDetails.planned }} 张，已处理 {{ taskDetails.processed ?? taskDetails.total ?? 0 }} 张，成功 {{ taskDetails.succeeded ?? 0 }} 张，失败 {{ taskDetails.failed ?? 0 }} 张</p>
               <p v-if="taskDetails.stage">当前：{{ taskDetails.stage }} · 照片 #{{ taskDetails.photoId }} {{ taskDetails.filename }}</p>
               <p v-if="taskDetails.updatedAt">更新于 {{ formatDate(taskDetails.updatedAt) }}</p>
+              <el-table v-if="Object.keys(taskDetails.stages ?? {}).length"
+                :data="Object.entries(taskDetails.stages as Record<string, string>).map(([key, status]) => ({
+                  name: stageLabels[key] ?? key, status: stageStatusLabels[status] ?? status,
+                }))" size="small" aria-label="索引阶段">
+                <el-table-column prop="name" label="索引阶段" />
+                <el-table-column prop="status" label="处理状态" />
+              </el-table>
+              <div v-if="taskPhoto">
+                <p><strong>照片已保存的识别结果</strong> · {{ taskPhoto.originalFilename || '#' + taskPhoto.id }}</p>
+                <p>分类标签：{{ taskPhoto.tags.filter(tag => tag.source === 'AI').map(tag => tag.confidence == null ? tag.name : tag.name + ' (' + Math.round(tag.confidence * 100) + '%)').join('、') || '无' }}</p>
+                <p>人脸：{{ taskPhoto.faceCount ?? '—' }} 张。人物：{{ taskPhoto.people.map(person => person.name || '未命名人物 #' + person.id).join('、') || '无已关联人物' }}</p>
+                <p style="overflow-wrap: anywhere">图片描述：{{ taskPhoto.aiCaption || '无' }}</p>
+                <p style="white-space: pre-wrap; overflow-wrap: anywhere">OCR 文字：{{ taskPhoto.ocrText || '无' }}</p>
+              </div>
+              <p v-else-if="taskPhotoError">无法读取照片的识别结果。</p>
               <p v-if="taskDetails.error">错误：{{ taskDetails.error }}</p>
               <pre v-if="taskDetails.failures?.length" class="task-log-result">{{ JSON.stringify(taskDetails.failures, null, 2) }}</pre>
               <p v-if="taskDetails.failuresTruncated">仅显示前 100 条失败记录。</p>

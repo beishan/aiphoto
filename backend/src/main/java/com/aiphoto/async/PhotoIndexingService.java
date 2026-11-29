@@ -137,6 +137,7 @@ public class PhotoIndexingService {
         long succeeded = 0;
         long failed = 0;
         long processed = 0;
+        Map<String, String> stages = new LinkedHashMap<>();
         long total = plan == null ? photoIds.size() : plan.total();
         try {
             synchronized (taskMonitor) {
@@ -159,24 +160,32 @@ public class PhotoIndexingService {
             };
             while (ids.hasNext()) {
                 awaitRunnable(task);
+                stages.clear();
                 Long id = ids.next();
                 Map<String, String> errors = new LinkedHashMap<>();
                 Photo photo = photoRepository.findById(id).orElse(null);
                 if (photo == null) {
                     errors.put("photo", "照片不存在或已删除");
                 } else {
+                    stages.put("storage", "pending");
+                    stages.put("clip", stageStatus(models.enabled("clip"), photo.getEmbedding() != null));
+                    stages.put("insightface", stageStatus(models.enabled("insightface"), photo.isFacesIndexed()));
+                    stages.put("yolo", stageStatus(models.enabled("yolo"), photo.isTagsIndexed()));
+                    stages.put("ocr", stageStatus(models.enabled("ocr"), photo.isOcrIndexed()));
+                    stages.put("blip", stageStatus(models.enabled("blip"), photo.isCaptionIndexed()));
                     try {
-                        report(task, total, processed, succeeded, failed, id, photo.getOriginalFilename(), "读取文件", failures);
+                        report(task, total, processed, succeeded, failed, id, photo.getOriginalFilename(), "读取文件", "storage", stages, failures);
                         byte[] data = storageService.downloadBytes(photo.getFilePath());
+                        stages.put("storage", "completed");
                         String filename = photo.getOriginalFilename();
                         if (models.enabled("clip") && photo.getEmbedding() == null) {
-                            report(task, total, processed, succeeded, failed, id, filename, "生成语义向量", failures);
-                            stage(errors, "clip", () -> resultService.saveEmbedding(id,
+                            report(task, total, processed, succeeded, failed, id, filename, "生成语义向量", "clip", stages, failures);
+                            stage(errors, stages, "clip", () -> resultService.saveEmbedding(id,
                                     aiServiceClient.embed(data, filename).getEmbedding()));
                         }
                         if (models.enabled("insightface") && !photo.isFacesIndexed()) {
-                            report(task, total, processed, succeeded, failed, id, filename, "检测和识别人脸", failures);
-                            stage(errors, "insightface", () -> {
+                            report(task, total, processed, succeeded, failed, id, filename, "检测和识别人脸", "insightface", stages, failures);
+                            stage(errors, stages, "insightface", () -> {
                                 Long settingsUser = photo.getAiOwnerId() == null ? requestingUserId : photo.getAiOwnerId();
                                 String value = settingsUser == null ? null : settingService.getSetting(
                                         settingsUser, "ai_face_cluster_threshold");
@@ -185,23 +194,24 @@ public class PhotoIndexingService {
                             });
                         }
                         if (models.enabled("yolo") && !photo.isTagsIndexed()) {
-                            report(task, total, processed, succeeded, failed, id, filename, "检测物体和生成标签", failures);
-                            stage(errors, "yolo", () -> resultService.saveTags(id,
+                            report(task, total, processed, succeeded, failed, id, filename, "检测物体和生成标签", "yolo", stages, failures);
+                            stage(errors, stages, "yolo", () -> resultService.saveTags(id,
                                     aiServiceClient.classify(data, filename)));
                         }
                         if (models.enabled("ocr") && !photo.isOcrIndexed()) {
-                            report(task, total, processed, succeeded, failed, id, filename, "OCR 文字识别", failures);
-                            stage(errors, "ocr", () -> resultService.saveOcr(id,
+                            report(task, total, processed, succeeded, failed, id, filename, "OCR 文字识别", "ocr", stages, failures);
+                            stage(errors, stages, "ocr", () -> resultService.saveOcr(id,
                                     aiServiceClient.recognizeText(data, filename).text()));
                         }
                         if (models.enabled("blip") && !photo.isCaptionIndexed()) {
-                            report(task, total, processed, succeeded, failed, id, filename, "生成图片描述", failures);
-                            stage(errors, "blip", () -> resultService.saveCaption(id,
+                            report(task, total, processed, succeeded, failed, id, filename, "生成图片描述", "blip", stages, failures);
+                            stage(errors, stages, "blip", () -> resultService.saveCaption(id,
                                     aiServiceClient.caption(data, filename).getCaption()));
                         }
                     } catch (IndexStopped stopped) {
                         throw stopped;
                     } catch (Exception exception) {
+                        stages.put("storage", "failed");
                         errors.put("storage", error(exception));
                     }
                 }
@@ -220,7 +230,7 @@ public class PhotoIndexingService {
             task.setStatus(failed == 0 ? AiTask.TaskStatus.COMPLETED : AiTask.TaskStatus.FAILED);
             task.setProgress(100);
             task.setResultJson(json(Map.of("total", processed, "planned", total, "succeeded", succeeded,
-                    "failed", failed, "failures", failures, "failuresTruncated", failed > failures.size())));
+                    "failed", failed, "failures", failures, "failuresTruncated", failed > failures.size(), "stages", total == 1 ? stages : Map.of())));
         } catch (IndexStopped stopped) {
             task.setStatus(TaskStatus.STOPPED);
         } catch (Exception exception) {
@@ -234,7 +244,7 @@ public class PhotoIndexingService {
                     task.setStatus(TaskStatus.STOPPED);
                     task.setProgress((int) Math.min(99, processed * 100 / Math.max(1, total)));
                     task.setResultJson(json(Map.of("total", processed, "planned", total, "succeeded", succeeded,
-                            "failed", failed, "failures", failures, "failuresTruncated", failed > failures.size())));
+                            "failed", failed, "failures", failures, "failuresTruncated", failed > failures.size(), "stages", total == 1 ? stages : Map.of())));
                 }
                 task.setFinishedAt(LocalDateTime.now());
                 aiTaskRepository.save(task);
@@ -246,7 +256,9 @@ public class PhotoIndexingService {
     }
 
     private void report(AiTask task, long total, long processed, long succeeded, long failed,
-            Long photoId, String filename, String stage, List<Map<String, Object>> failures) {
+            Long photoId, String filename, String stage, String stageKey,
+            Map<String, String> stages, List<Map<String, Object>> failures) {
+        stages.put(stageKey, "running");
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("planned", total);
         details.put("processed", processed);
@@ -255,16 +267,24 @@ public class PhotoIndexingService {
         details.put("photoId", photoId);
         details.put("filename", filename == null ? "" : filename);
         details.put("stage", stage);
+        details.put("stages", stages);
         details.put("updatedAt", LocalDateTime.now().toString());
         details.put("failures", failures);
         task.setResultJson(json(details));
         saveProgress(task);
     }
-    private void stage(Map<String, String> errors, String name, Runnable action) {
+    private String stageStatus(boolean enabled, boolean indexed) {
+        if (!enabled) return "disabled";
+        return indexed ? "existing" : "pending";
+    }
+
+    private void stage(Map<String, String> errors, Map<String, String> stages, String name, Runnable action) {
         try {
             action.run();
+            stages.put(name, "completed");
         } catch (Exception exception) {
             log.warn("AI stage {} failed: {}", name, error(exception));
+            stages.put(name, "failed");
             errors.put(name, error(exception));
         }
     }

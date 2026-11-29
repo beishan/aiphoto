@@ -39,6 +39,7 @@ export interface Tag {
 }
 
 export interface PhotoDetail extends Omit<Photo, 'tags'> {
+  faceCount: number
   fileHashMd5: string | null
   fileHashPhash: string | null
   tags: Tag[]
