@@ -4,7 +4,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from typing import Literal
-from fastapi import FastAPI, File, UploadFile, HTTPException
+from fastapi import FastAPI, File, Form, UploadFile, HTTPException
 from pydantic import BaseModel, Field
 
 from model_manager import ModelManager
@@ -31,7 +31,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="aiphoto AI Service",
     description="AI inference service for Chinese-CLIP, InsightFace, YOLOv8, and BLIP-2",
-    version=os.getenv("APP_VERSION", "0.26.77"),
+    version=os.getenv("APP_VERSION", "0.26.78"),
     lifespan=lifespan,
 )
 
@@ -182,9 +182,9 @@ def recognize_text(file: UploadFile = File(...)):
 
 
 @app.post("/ai/caption-detailed", response_model=CaptionResponse)
-def caption_detailed(file: UploadFile = File(...)):
+def caption_detailed(file: UploadFile = File(...), prompt: str | None = Form(default=None, max_length=2000)):
     data = file.file.read()
-    return CaptionResponse(caption=infer("qwen_caption", lambda model: model.describe(data, file.filename or "")))
+    return CaptionResponse(caption=infer("qwen_caption", lambda model: model.describe(data, file.filename or "", prompt)))
 
 
 @app.post("/ai/caption-base", response_model=CaptionResponse)

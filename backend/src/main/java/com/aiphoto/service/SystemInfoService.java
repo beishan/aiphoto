@@ -50,7 +50,7 @@ public class SystemInfoService {
     @Value("${spring.datasource.url}")
     private String dbUrl;
 
-    @Value("${app.version:0.26.77}")
+    @Value("${app.version:0.26.78}")
     private String appVersion;
 
     /**

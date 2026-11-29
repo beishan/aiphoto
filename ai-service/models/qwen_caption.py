@@ -31,21 +31,21 @@ class QwenCaptionModel:
         ]
         self._run(Image.new("RGB", (224, 224), "white"), 1)
 
-    def describe(self, data: bytes, filename: str) -> str:
+    def describe(self, data: bytes, filename: str, prompt: str | None = None) -> str:
         image = decode_media(data, filename)
         image.thumbnail((896, 896))
-        caption = self._run(image, 384)
+        caption = self._run(image, 384, prompt)
         if not caption:
             raise RuntimeError("Qwen 未返回详细描述")
         return caption
 
-    def _run(self, image: Image.Image, max_tokens: int) -> str:
+    def _run(self, image: Image.Image, max_tokens: int, prompt: str | None = None) -> str:
         with TemporaryDirectory(prefix="qwen-caption-") as directory:
             picture = Path(directory) / "photo.jpg"
             image.save(picture, format="JPEG", quality=90)
             try:
                 result = subprocess.run(
-                    [*self.command, "--image", str(picture), "-p", PROMPT, "-n", str(max_tokens)],
+                    [*self.command, "--image", str(picture), "-p", prompt or PROMPT, "-n", str(max_tokens)],
                     capture_output=True, timeout=240, check=False,
                 )
             except subprocess.TimeoutExpired as exc:

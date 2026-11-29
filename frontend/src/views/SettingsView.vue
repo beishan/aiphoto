@@ -74,6 +74,9 @@ const activeSection = ref('profile')
 const namingRule = ref('original')
 const faceThreshold = ref(50)
 const searchThreshold = ref(80)
+const defaultDetailedPrompt = '用中文详细描述这张照片。先交代场景和主要人物，再描述清楚可见的衣着款式、颜色、配饰，以及各人物的姿势、身体朝向、手部动作和与周围物体的关系。只写图中可见内容，省略模糊或被遮挡的细节，不推测身份、族裔或意图。没有人物时，描述主要物体、布局及可见细节。直接输出描述正文。'
+const detailedPrompt = ref(defaultDetailedPrompt)
+const savingDetailedPrompt = ref(false)
 
 onMounted(async () => {
   // Load settings
@@ -83,6 +86,7 @@ onMounted(async () => {
   namingRule.value = settingStore.getSetting('photo_naming_rule', 'original')
   faceThreshold.value = Number(settingStore.getSetting('ai_face_cluster_threshold', '50'))
   searchThreshold.value = Number(settingStore.getSetting('ai_search_similarity_threshold', '80'))
+  detailedPrompt.value = settingStore.getSetting('ai_detailed_caption_prompt', '') || defaultDetailedPrompt
 
   // Load users, tags, folders
   await Promise.all([
@@ -751,6 +755,23 @@ function getModelStatusClass(typeKey: string): string {
 }
 
 // ===== Settings save =====
+async function saveDetailedPrompt(reset = false) {
+  const prompt = reset ? defaultDetailedPrompt : detailedPrompt.value.trim()
+  if (!prompt) {
+    message.warning('请输入详细描述指令')
+    return
+  }
+  savingDetailedPrompt.value = true
+  try {
+    await settingStore.updateSettings({ ai_detailed_caption_prompt: reset ? '' : prompt })
+    detailedPrompt.value = prompt
+    message.success(reset ? '已恢复默认指令' : '详细描述指令已保存')
+  } catch {
+    message.error('保存详细描述指令失败')
+  } finally {
+    savingDetailedPrompt.value = false
+  }
+}
 async function handleNamingRuleChange() {
   await settingStore.updateSettings({ photo_naming_rule: namingRule.value })
 }
@@ -1398,6 +1419,17 @@ const systemStorageFolders = computed(() => [
         </div>
 
         <section v-if="activeSection === 'ai-index'" class="content-panel" aria-label="AI 索引">
+          <div class="panel-card">
+            <div class="setting-info">
+              <span class="label-text">Qwen 详细描述指令</span>
+              <span class="label-desc">按当前账号保存，生成新的详细描述时生效。</span>
+            </div>
+            <el-input v-model="detailedPrompt" type="textarea" :rows="5" maxlength="2000" show-word-limit aria-label="Qwen 详细描述指令" />
+            <el-space style="margin-top: 12px">
+              <el-button type="primary" :loading="savingDetailedPrompt" @click="saveDetailedPrompt()">保存指令</el-button>
+              <el-button :disabled="savingDetailedPrompt" @click="saveDetailedPrompt(true)">恢复默认</el-button>
+            </el-space>
+          </div>
           <div class="panel-card">
             <div class="setting-info">
               <span class="label-text">补建照片索引</span>

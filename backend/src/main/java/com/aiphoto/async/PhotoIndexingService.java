@@ -249,7 +249,9 @@ public class PhotoIndexingService {
                         if ("pending".equals(stages.get("qwen_caption"))) {
                             report(task, total, processed, succeeded, failed, id, filename, "生成详细描述", "qwen_caption", stages, failures);
                             stage(errors, stages, "qwen_caption", () -> resultService.saveDetailedCaption(id,
-                                    aiServiceClient.detailedCaption(data, filename).getCaption()));
+                                    aiServiceClient.detailedCaption(data, filename,
+                                            requestingUserId == null ? null : settingService.getSetting(
+                                                    requestingUserId, "ai_detailed_caption_prompt")).getCaption()));
                         }
                         if (models.enabled("translation") && photo.getBaseCaptionZh() == null) {
                             Photo saved = "completed".equals(stages.get("blip_base"))

@@ -54,10 +54,10 @@ class PhotoIndexingServiceTest {
         verify(writer).saveCaption(1L, advanced.getCaption());
         assertThat(task.getStatus()).isEqualTo(AiTask.TaskStatus.COMPLETED);
 
-        verify(client, never()).detailedCaption(any(), any());
+        verify(client, never()).detailedCaption(any(), any(), any());
         var detailed = new AiServiceClient.CaptionResponse();
         detailed.setCaption("一只猫趴在木椅上，前爪伸向椅面边缘。");
-        when(client.detailedCaption(image, "cat.jpg")).thenReturn(detailed);
+        when(client.detailedCaption(image, "cat.jpg", null)).thenReturn(detailed);
         service.indexPhotos(21L, List.of(1L), 1L, false, true);
         verify(writer).saveDetailedCaption(1L, detailed.getCaption());
         verify(writer, times(1)).saveCaption(1L, advanced.getCaption());

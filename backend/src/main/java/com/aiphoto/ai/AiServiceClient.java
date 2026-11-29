@@ -95,8 +95,8 @@ public class AiServiceClient {
     /**
      * Generate caption using BLIP-2.
      */
-    public CaptionResponse detailedCaption(byte[] data, String filename) {
-        return postImage("/ai/caption-detailed", data, filename, CaptionResponse.class);
+    public CaptionResponse detailedCaption(byte[] data, String filename, String prompt) {
+        return postImage("/ai/caption-detailed", data, filename, CaptionResponse.class, prompt);
     }
 
     public CaptionResponse baseCaption(byte[] imageData, String filename) {
@@ -137,6 +137,10 @@ public class AiServiceClient {
     }
 
     private <T> T postImage(String path, byte[] imageData, String filename, Class<T> responseType) {
+        return postImage(path, imageData, filename, responseType, null);
+    }
+
+    private <T> T postImage(String path, byte[] imageData, String filename, Class<T> responseType, String prompt) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.MULTIPART_FORM_DATA);
 
@@ -147,6 +151,7 @@ public class AiServiceClient {
                 return filename;
             }
         });
+        if (prompt != null && !prompt.isBlank()) body.add("prompt", prompt);
 
         HttpEntity<MultiValueMap<String, Object>> requestEntity = new HttpEntity<>(body, headers);
         ResponseEntity<T> response = restTemplate.exchange(
