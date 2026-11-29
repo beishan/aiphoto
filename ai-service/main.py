@@ -32,7 +32,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="aiphoto AI Service",
     description="AI inference service for Chinese-CLIP, InsightFace, YOLOv8, and BLIP-2",
-    version=os.getenv("APP_VERSION", "0.26.102"),
+    version=os.getenv("APP_VERSION", "0.26.103"),
     lifespan=lifespan,
 )
 
@@ -187,6 +187,13 @@ def recognize_text(file: UploadFile = File(...)):
 def caption_detailed(file: UploadFile = File(...), prompt: str | None = Form(default=None, max_length=2000),
                      model: Literal["qwen_caption", "qwen_abliterated", "gemma_caption"] = Form(default="qwen_caption")):
     data = file.file.read()
+    if model == "gemma_caption":
+        prompt = (prompt or "请详细描述照片中可见的内容。") + (
+            '\n请严格只输出一个 JSON 对象，不要使用 Markdown 或额外说明。必须包含以下字段：'
+            '"tags"（可见内容的中文短标签数组，最多 20 个），'
+            '"summary"（一至两句简略描述），"behavior"（可见的动作或行为，没有则为空字符串），'
+            '"description"（尽可能完整详细的中文描述）。只描述可见内容，不猜测。'
+        )
     return CaptionResponse(caption=infer(model, lambda instance: instance.describe(data, file.filename or "", prompt)))
 
 

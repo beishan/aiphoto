@@ -1630,6 +1630,7 @@ const systemStorageFolders = computed(() => [
               <span class="label-desc">按当前账号保存，生成 Gemma 描述时生效。</span>
             </div>
             <el-input v-model="gemmaPrompt" type="textarea" :rows="5" maxlength="2000" show-word-limit aria-label="Gemma 详细描述指令" />
+            <p>Gemma 索引会自动要求返回标签、简略描述、行为和完整描述的结构化结果；原始输出会保留。</p>
             <el-space style="margin-top: 12px">
               <el-button type="primary" :loading="savingDetailedPrompt" @click="saveGemmaPrompt()">保存指令</el-button>
               <el-button :disabled="savingDetailedPrompt" @click="saveGemmaPrompt(true)">恢复默认</el-button>
@@ -1784,7 +1785,11 @@ const systemStorageFolders = computed(() => [
                     <div><dt>高级描述</dt><dd>{{ taskPhoto.aiCaptionZh || taskPhoto.aiCaption || '无' }}</dd></div>
                     <div><dt>Qwen 原版详细描述</dt><dd>{{ taskPhoto.detailedCaption || '无' }}</dd></div>
                     <div><dt>Qwen 社区版详细描述</dt><dd>{{ taskPhoto.detailedCaptionAbliterated || '无' }}</dd></div>
-                    <div><dt>Gemma 详细描述</dt><dd>{{ taskPhoto.detailedCaptionGemma || '无' }}</dd></div>
+                    <div><dt>Gemma 简略描述</dt><dd>{{ taskPhoto.gemmaSummary || '无' }}</dd></div>
+                    <div><dt>Gemma 行为</dt><dd>{{ taskPhoto.gemmaBehavior || '无' }}</dd></div>
+                    <div><dt>Gemma 完整描述</dt><dd>{{ taskPhoto.gemmaDescription || '无' }}</dd></div>
+                    <div v-if="taskPhoto.gemmaParseStatus === 'INVALID'"><dt>Gemma 提取状态</dt><dd>未能识别结构化结果，已保留原文，请调整指令后重试。</dd></div>
+                    <div><dt>Gemma 原始输出</dt><dd>{{ taskPhoto.detailedCaptionGemma || '无' }}</dd></div>
                     <div><dt>OCR 文字</dt><dd>{{ taskPhoto.ocrText || '无' }}</dd></div>
                   </dl>
                 </section>

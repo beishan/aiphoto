@@ -61,6 +61,15 @@ public class Photo {
     private String detailedCaptionGemma;
 
     @Column(columnDefinition = "TEXT")
+    private String gemmaSummary;
+    @Column(columnDefinition = "TEXT")
+    private String gemmaBehavior;
+    @Column(columnDefinition = "TEXT")
+    private String gemmaDescription;
+    @Column(length = 20)
+    private String gemmaParseStatus;
+
+    @Column(columnDefinition = "TEXT")
     private String ocrText;
 
     /**

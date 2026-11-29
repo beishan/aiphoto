@@ -46,6 +46,10 @@ export interface Tag {
 }
 
 export interface PhotoDetail extends Omit<Photo, 'tags'> {
+  gemmaSummary?: string | null
+  gemmaBehavior?: string | null
+  gemmaDescription?: string | null
+  gemmaParseStatus?: string | null
   faceCount: number
   fileHashMd5: string | null
   fileHashPhash: string | null

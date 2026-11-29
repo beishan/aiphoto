@@ -29,18 +29,19 @@ class QwenCaptionModel:
             "gemma_caption": ("gemma-3-4b-it-null-space-abliterated-q4_k_m.gguf", "mmproj-gemma-3-4b-f16.gguf"),
         }
         weights, projector = model_files[variant]
+        self.max_tokens = 2048 if variant == "gemma_caption" else 1024
         self.command = [
             "llama-mtmd-cuda" if use_gpu else "llama-mtmd-cpu",
             "-m", str(Path(path) / weights), "--mmproj", str(Path(path) / projector),
             "-ngl", "20" if use_gpu else "0", "--no-mmproj-offload",
-            "-c", "4096", "-b", "256", "-t", "4", "--temp", "0.1",
+            "-c", "6144" if variant == "gemma_caption" else "4096", "-b", "256", "-t", "4", "--temp", "0.1",
         ]
         self._run(Image.new("RGB", (224, 224), "white"), 1)
 
     def describe(self, data: bytes, filename: str, prompt: str | None = None) -> str:
         image = decode_media(data, filename)
         image.thumbnail((896, 896))
-        caption = self._run(image, 1024, prompt)
+        caption = self._run(image, self.max_tokens, prompt)
         if not caption:
             raise RuntimeError("Qwen 未返回详细描述")
         return caption

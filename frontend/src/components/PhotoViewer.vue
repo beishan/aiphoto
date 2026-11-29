@@ -160,10 +160,18 @@ function initializeChatSession() {
   const captions: Record<ChatModel, string | null> = {
     qwen_caption: previewDetailedCaption.value,
     qwen_abliterated: previewCommunityCaption.value,
-    gemma_caption: previewGemmaCaption.value,
+    gemma_caption: gemmaDisplayCaption(previewGemmaCaption.value),
   }
   const caption = captions[chatModel.value]
   chatMessages.value = caption ? [{ role: 'assistant', content: caption }] : []
+}
+
+function gemmaDisplayCaption(raw: string | null): string | null {
+  if (!raw) return null
+  try {
+    const value = JSON.parse(raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''))
+    return typeof value.description === 'string' ? value.description : raw
+  } catch { return raw }
 }
 
 async function sendAiChat() {
@@ -635,7 +643,7 @@ onUnmounted(() => {
             <div v-if="previewDetailedCaption || previewCommunityCaption || previewGemmaCaption || previewBaseCaption || previewCaption" class="caption-bar" aria-label="AI 图片描述">
               <p v-if="previewDetailedCaption"><span>Qwen 原版详细描述</span> {{ previewDetailedCaption }}</p>
               <p v-if="previewCommunityCaption"><span>Qwen 社区版详细描述</span> {{ previewCommunityCaption }}</p>
-              <p v-if="previewGemmaCaption"><span>Gemma 详细描述</span> {{ previewGemmaCaption }}</p>
+              <p v-if="previewGemmaCaption"><span>Gemma 详细描述</span> {{ gemmaDisplayCaption(previewGemmaCaption) }}</p>
               <p v-if="previewBaseCaption"><span>基础描述</span> {{ previewBaseCaption }}</p>
               <p v-if="previewCaption"><span>高级描述</span> {{ previewCaption }}</p>
             </div>
@@ -662,7 +670,11 @@ onUnmounted(() => {
                 <dl>
                   <div v-if="photoDetails?.detailedCaption || previewDetailedCaption" class="info-text"><dt>Qwen 原版详细描述</dt><dd>{{ previewDetailedCaption || photoDetails?.detailedCaption }}</dd></div>
                   <div v-if="photoDetails?.detailedCaptionAbliterated || previewCommunityCaption" class="info-text"><dt>Qwen 社区版详细描述</dt><dd>{{ previewCommunityCaption || photoDetails?.detailedCaptionAbliterated }}</dd></div>
-                  <div v-if="photoDetails?.detailedCaptionGemma || previewGemmaCaption" class="info-text"><dt>Gemma 详细描述</dt><dd>{{ previewGemmaCaption || photoDetails?.detailedCaptionGemma }}</dd></div>
+                  <div v-if="photoDetails?.gemmaSummary" class="info-text"><dt>Gemma 简略描述</dt><dd>{{ photoDetails.gemmaSummary }}</dd></div>
+                  <div v-if="photoDetails?.gemmaBehavior" class="info-text"><dt>Gemma 行为</dt><dd>{{ photoDetails.gemmaBehavior }}</dd></div>
+                  <div v-if="photoDetails?.gemmaDescription" class="info-text"><dt>Gemma 完整描述</dt><dd>{{ photoDetails.gemmaDescription }}</dd></div>
+                  <div v-if="photoDetails?.gemmaParseStatus === 'INVALID'" class="info-text"><dt>Gemma 提取状态</dt><dd>未能识别结构化结果，已保留模型原文，请调整指令后重试。</dd></div>
+                  <div v-if="photoDetails?.detailedCaptionGemma || previewGemmaCaption" class="info-text"><dt>Gemma 原始输出</dt><dd>{{ previewGemmaCaption || photoDetails?.detailedCaptionGemma }}</dd></div>
                   <div v-if="photoDetails?.baseCaption || previewBaseCaption" class="info-text"><dt>基础描述</dt><dd>{{ photoDetails?.baseCaptionZh || previewBaseCaption || photoDetails?.baseCaption }}</dd></div>
                   <div v-if="photoDetails?.baseCaptionZh && photoDetails.baseCaption" class="info-text"><dt>基础描述英文原文</dt><dd>{{ photoDetails.baseCaption }}</dd></div>
                   <div v-if="photoDetails?.aiCaption || previewCaption" class="info-text"><dt>高级描述</dt><dd>{{ photoDetails?.aiCaptionZh || previewCaption || photoDetails?.aiCaption }}</dd></div>

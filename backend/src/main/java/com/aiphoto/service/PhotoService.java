@@ -188,6 +188,10 @@ public class PhotoService {
         dto.setDetailedCaption(photo.getDetailedCaption());
         dto.setDetailedCaptionAbliterated(photo.getDetailedCaptionAbliterated());
         dto.setDetailedCaptionGemma(photo.getDetailedCaptionGemma());
+        dto.setGemmaSummary(photo.getGemmaSummary());
+        dto.setGemmaBehavior(photo.getGemmaBehavior());
+        dto.setGemmaDescription(photo.getGemmaDescription());
+        dto.setGemmaParseStatus(photo.getGemmaParseStatus());
         dto.setWidth(photo.getWidth());
         dto.setHeight(photo.getHeight());
         dto.setFileSize(photo.getFileSize());

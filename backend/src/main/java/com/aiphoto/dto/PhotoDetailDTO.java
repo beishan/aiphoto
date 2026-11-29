@@ -21,6 +21,10 @@ public class PhotoDetailDTO {
     private String detailedCaption;
     private String detailedCaptionAbliterated;
     private String detailedCaptionGemma;
+    private String gemmaSummary;
+    private String gemmaBehavior;
+    private String gemmaDescription;
+    private String gemmaParseStatus;
     private String ocrText;
     private int faceCount;
     private Integer width;

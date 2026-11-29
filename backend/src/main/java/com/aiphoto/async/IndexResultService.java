@@ -6,6 +6,7 @@ import com.aiphoto.entity.*;
 import com.aiphoto.repository.*;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -221,7 +222,59 @@ public class IndexResultService {
         if (caption == null || caption.isBlank()) throw new IllegalArgumentException("Gemma 详细描述为空");
         Photo photo = locked(id);
         photo.setDetailedCaptionGemma(caption);
+        photo.setGemmaSummary(null);
+        photo.setGemmaBehavior(null);
+        photo.setGemmaDescription(null);
+        JsonNode result = parseGemma(caption);
+        if (result == null) {
+            photo.setGemmaParseStatus("INVALID");
+            photoRepository.save(photo);
+            return;
+        }
+        photo.setGemmaSummary(result.get("summary").asText().trim());
+        photo.setGemmaBehavior(result.get("behavior").asText().trim());
+        photo.setGemmaDescription(result.get("description").asText().trim());
+        photo.setGemmaParseStatus("OK");
+        Set<String> names = new HashSet<>();
+        result.get("tags").forEach(value -> {
+            String name = value.asText().trim();
+            if (!name.isEmpty() && name.length() <= 50) names.add(name);
+        });
+        for (String name : names) {
+            tagRepository.createAiIfMissing(name);
+            Tag tag = tagRepository.findByName(name).orElseThrow();
+            PhotoTagId linkId = new PhotoTagId();
+            linkId.setPhotoId(id);
+            linkId.setTagId(tag.getId());
+            if (exclusions.existsById(linkId) || photoTagRepository.existsById(linkId)) continue;
+            PhotoTag link = new PhotoTag();
+            link.setPhotoId(id);
+            link.setTagId(tag.getId());
+            link.setSource(Tag.TagType.AI);
+            photoTagRepository.save(link);
+        }
         photoRepository.save(photo);
+    }
+
+    private JsonNode parseGemma(String caption) {
+        String text = caption.trim();
+        if (text.startsWith("```")) {
+            int firstLine = text.indexOf('\n');
+            int end = text.lastIndexOf("```");
+            if (firstLine < 0 || end <= firstLine) return null;
+            text = text.substring(firstLine + 1, end).trim();
+        }
+        try {
+            JsonNode root = objectMapper.readTree(text);
+            if (root == null || !root.isObject() || !root.path("tags").isArray()
+                    || root.path("tags").size() > 20 || !root.path("summary").isTextual()
+                    || root.path("summary").asText().isBlank() || !root.path("behavior").isTextual()
+                    || !root.path("description").isTextual() || root.path("description").asText().isBlank()) return null;
+            for (JsonNode tag : root.path("tags")) if (!tag.isTextual()) return null;
+            return root;
+        } catch (JsonProcessingException e) {
+            return null;
+        }
     }
 
     private Photo locked(Long id) {
