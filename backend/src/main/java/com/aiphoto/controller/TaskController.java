@@ -8,6 +8,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/tasks")
@@ -27,8 +30,19 @@ public class TaskController {
     @GetMapping
     public ResponseEntity<Page<AiTask>> listTasks(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        return ResponseEntity.ok(aiTaskRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(page, size)));
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "all") String status) {
+        var pageable = PageRequest.of(page, size);
+        return ResponseEntity.ok(switch (status) {
+            case "all" -> aiTaskRepository.findAllByOrderByCreatedAtDescIdDesc(pageable);
+            case "running" -> aiTaskRepository.findByStatusInOrderByCreatedAtDescIdDesc(
+                    List.of(AiTask.TaskStatus.PENDING, AiTask.TaskStatus.RUNNING, AiTask.TaskStatus.PAUSED), pageable);
+            case "completed" -> aiTaskRepository.findByStatusInOrderByCreatedAtDescIdDesc(
+                    List.of(AiTask.TaskStatus.COMPLETED), pageable);
+            case "failed" -> aiTaskRepository.findByStatusInOrderByCreatedAtDescIdDesc(
+                    List.of(AiTask.TaskStatus.FAILED), pageable);
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "无效的任务状态");
+        });
     }
 
     @GetMapping("/{id}")

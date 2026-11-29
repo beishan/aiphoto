@@ -802,6 +802,11 @@ onUnmounted(() => stopDownloadPolling())
 // ===== Tasks & Logs =====
 const tasks = ref<AiTask[]>([])
 const taskFilter = ref<'all' | 'running' | 'completed' | 'failed'>('all')
+const taskPage = ref(1)
+const taskPageSize = ref(20)
+const taskTotal = ref(0)
+const taskLoading = ref(false)
+let taskRequest = 0
 const taskResult = ref<AiTask | null>(null)
 const taskResultVisible = ref(false)
 let taskDetailTimer: ReturnType<typeof setTimeout> | undefined
@@ -920,10 +925,39 @@ function closeTaskResult() {
 onUnmounted(() => clearTimeout(taskDetailTimer))
 
 async function loadTasks() {
+  const request = ++taskRequest
+  taskLoading.value = true
   try {
-    const { data } = await taskApi.list(0, 50)
+    const { data } = await taskApi.list(taskPage.value - 1, taskPageSize.value, taskFilter.value)
+    if (request !== taskRequest) return
+    if (data.totalPages > 0 && taskPage.value > data.totalPages) {
+      taskPage.value = data.totalPages
+      void loadTasks()
+      return
+    }
     tasks.value = data.content
-  } catch { /* ignore */ }
+    taskTotal.value = data.totalElements
+  } catch {
+    if (request === taskRequest) message.error('加载任务列表失败')
+  } finally {
+    if (request === taskRequest) taskLoading.value = false
+  }
+}
+
+watch(taskFilter, () => {
+  taskPage.value = 1
+  void loadTasks()
+})
+
+function changeTaskPage(page: number) {
+  taskPage.value = page
+  void loadTasks()
+}
+
+function changeTaskPageSize(size: number) {
+  taskPageSize.value = size
+  taskPage.value = 1
+  void loadTasks()
 }
 
 const controllingTask = ref<number | null>(null)
@@ -936,6 +970,7 @@ async function controlTask(task: AiTask, action: 'pause' | 'resume' | 'stop') {
   try {
     const { data } = await taskApi.control(task.id, action)
     tasks.value = tasks.value.map(row => row.id === data.id ? data : row)
+    void loadTasks()
     if (taskResult.value?.id === data.id) taskResult.value = data
     if (indexingJob.value?.taskId === data.id) indexingStatus.value = data
   } catch (error: any) {
@@ -945,12 +980,6 @@ async function controlTask(task: AiTask, action: 'pause' | 'resume' | 'stop') {
     controllingTask.value = null
   }
 }
-
-const filteredTasks = computed(() => {
-  if (taskFilter.value === 'all') return tasks.value
-  if (taskFilter.value === 'running') return tasks.value.filter(t => ['RUNNING', 'PENDING', 'PAUSED'].includes(t.status))
-  return tasks.value.filter(t => t.status === taskFilter.value.toUpperCase())
-})
 
 function getTaskTypeText(type: string): string {
   const map: Record<string, string> = {
@@ -1492,7 +1521,7 @@ const systemStorageFolders = computed(() => [
             { label: '已完成', value: 'completed' }, { label: '失败', value: 'failed' },
           ]" aria-label="任务状态筛选" />
           <div class="panel-card task-table-card">
-            <el-table :data="filteredTasks" row-key="id" empty-text="暂无任务记录" aria-label="任务与日志">
+            <el-table v-loading="taskLoading" :data="tasks" row-key="id" empty-text="暂无任务记录" aria-label="任务与日志">
               <el-table-column label="任务编号" width="96">
                 <template #default="{ row }">#{{ row.id }}</template>
               </el-table-column>
@@ -1527,6 +1556,11 @@ const systemStorageFolders = computed(() => [
                 </template>
               </el-table-column>
             </el-table>
+            <el-pagination
+              class="task-pagination" :current-page="taskPage" :page-size="taskPageSize" :total="taskTotal"
+              :page-sizes="[10, 20, 50, 100]" layout="total, sizes, prev, pager, next"
+              @current-change="changeTaskPage" @size-change="changeTaskPageSize"
+            />
           </div>
           <el-dialog v-model="taskResultVisible" append-to-body :title="taskResult ? '任务 #' + taskResult.id + ' 的详情' : '任务详情'"
             width="min(760px, 94vw)" class="index-task-dialog" @closed="closeTaskResult">
@@ -2921,6 +2955,8 @@ const systemStorageFolders = computed(() => [
 @media (max-width: 520px) {
   .index-result-list > div { grid-template-columns: 1fr; gap: 4px; }
 }
+
+.task-pagination { display: flex; justify-content: flex-end; flex-wrap: wrap; padding-top: 16px; }
 
 .task-log-result {
   font-size: 12px;

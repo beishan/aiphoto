@@ -16,8 +16,8 @@ export const taskApi = {
   control(id: number, action: 'pause' | 'resume' | 'stop') {
     return http.post<AiTask>(`/tasks/${id}/control`, { action })
   },
-  list(page = 0, size = 20) {
-    return http.get<PageResponse<AiTask>>('/tasks', { params: { page, size } })
+  list(page = 0, size = 20, status = 'all') {
+    return http.get<PageResponse<AiTask>>('/tasks', { params: { page, size, status } })
   },
 
   get(id: number) {

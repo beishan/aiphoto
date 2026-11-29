@@ -12,4 +12,6 @@ public interface AiTaskRepository extends JpaRepository<AiTask, Long> {
     List<AiTask> findByType(AiTask.TaskType type);
     List<AiTask> findByStatusIn(List<AiTask.TaskStatus> statuses);
     Page<AiTask> findAllByOrderByCreatedAtDesc(Pageable pageable);
+    Page<AiTask> findByStatusInOrderByCreatedAtDescIdDesc(List<AiTask.TaskStatus> statuses, Pageable pageable);
+    Page<AiTask> findAllByOrderByCreatedAtDescIdDesc(Pageable pageable);
 }

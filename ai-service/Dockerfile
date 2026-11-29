@@ -56,7 +56,7 @@ RUN ldconfig && llama-mtmd-cpu --help >/dev/null && \
 
 # Keep release metadata after the expensive dependency layer. Changing only the
 # application version must not invalidate downloaded and installed Python packages.
-ARG APP_VERSION=0.26.82
+ARG APP_VERSION=0.26.83
 ENV APP_VERSION=${APP_VERSION}
 LABEL com.aiphoto.managed="true" \
       com.aiphoto.storage-migration="true" \
