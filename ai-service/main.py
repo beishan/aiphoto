@@ -32,7 +32,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="aiphoto AI Service",
     description="AI inference service for Chinese-CLIP, InsightFace, YOLOv8, and BLIP-2",
-    version=os.getenv("APP_VERSION", "0.26.97"),
+    version=os.getenv("APP_VERSION", "0.26.98"),
     lifespan=lifespan,
 )
 
@@ -68,6 +68,7 @@ class CaptionResponse(BaseModel):
 
 class EmbedTextRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
+    model: Literal["clip", "clip_large"] | None = None
 
 
 class ModelConfigRequest(BaseModel):
@@ -239,7 +240,7 @@ def embed_text(request: EmbedTextRequest):
     if not text:
         raise HTTPException(status_code=422, detail="搜索文字不能为空")
     with model_manager.lock:
-        model_name = "clip_large" if model_manager.model_status("clip_large")["enabled"] else "clip"
+        model_name = request.model or ("clip_large" if model_manager.model_status("clip_large")["enabled"] else "clip")
         return EmbeddingResponse(embedding=infer(model_name, lambda model: model.encode_text(text)))
 
 

@@ -32,6 +32,12 @@ public interface PhotoRepository extends JpaRepository<Photo, Long>, org.springf
     @Query("SELECT COALESCE(MAX(p.id), 0) FROM Photo p")
     long maxPhotoId();
 
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM photos WHERE deleted_at IS NULL AND embedding IS NOT NULL)", nativeQuery = true)
+    boolean hasSemanticBaseIndex();
+
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM photos WHERE deleted_at IS NULL AND large_embedding IS NOT NULL)", nativeQuery = true)
+    boolean hasSemanticLargeIndex();
+
     @Query("SELECT COUNT(p) FROM Photo p WHERE p.deletedAt IS NULL AND p.id > :afterId AND p.id <= :maxId AND ((:clip = true AND p.embedding IS NULL) OR (:clipLarge = true AND p.largeEmbedding IS NULL) OR (:faces = true AND p.facesIndexed = false) OR (:tags = true AND p.tagsIndexed = false) OR (:caption = true AND p.captionIndexed = false) OR (:ocr = true AND p.ocrIndexed = false) OR (:baseCaption = true AND p.baseCaption IS NULL) OR (:detailed = true AND p.detailedCaption IS NULL) OR (:community = true AND p.detailedCaptionAbliterated IS NULL) OR (:gemma = true AND p.detailedCaptionGemma IS NULL) OR (:translation = true AND ((p.aiCaption IS NOT NULL AND p.aiCaptionZh IS NULL) OR (p.baseCaption IS NOT NULL AND p.baseCaptionZh IS NULL))))")
     long countPendingIndex(@Param("afterId") long afterId, @Param("maxId") long maxId,
             @Param("clipLarge") boolean clipLarge, @Param("clip") boolean clip, @Param("faces") boolean faces,

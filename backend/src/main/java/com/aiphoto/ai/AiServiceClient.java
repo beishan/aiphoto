@@ -65,9 +65,13 @@ public class AiServiceClient {
      * Generate CLIP embedding for text.
      */
     public EmbeddingResponse embedText(String text) {
+        return embedText(text, null);
+    }
+
+    public EmbeddingResponse embedText(String text, String model) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        Map<String, String> body = Map.of("text", text);
+        Map<String, String> body = model == null ? Map.of("text", text) : Map.of("text", text, "model", model);
         HttpEntity<Map<String, String>> requestEntity = new HttpEntity<>(body, headers);
         ResponseEntity<EmbeddingResponse> response = restTemplate.exchange(
                 aiServiceUrl + "/ai/embed-text",

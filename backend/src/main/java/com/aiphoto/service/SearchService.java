@@ -14,6 +14,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -54,7 +56,8 @@ public class SearchService {
         // If has query, use text or semantic search, then apply filters
         if ("semantic".equals(request.getType()) && request.getQuery() != null && !request.getQuery().isBlank()) {
             String thresholdStr = settingService.getSetting(userId, "ai_search_similarity_threshold");
-            double threshold = AiThresholds.distance(AiThresholds.similarity(thresholdStr, 0.8));
+            String thresholdValue = request.getMinSimilarity() == null ? thresholdStr : request.getMinSimilarity().toString();
+            double threshold = AiThresholds.distance(AiThresholds.similarity(thresholdValue, 0.25));
             return semanticSearch(request, threshold, pageRequest, hasFilters);
         } else if (request.getQuery() != null && !request.getQuery().isBlank()) {
             return fullTextSearch(request, pageRequest, hasFilters);
@@ -75,17 +78,35 @@ public class SearchService {
 
         String searchQuery = request.getQuery().trim();
 
-        AiServiceClient.EmbeddingResponse resp = aiServiceClient.embedText(searchQuery);
+        AiServiceClient.ModelOverview states;
+        try {
+            states = aiServiceClient.modelStatus();
+        } catch (Exception exception) {
+            log.warn("Cannot read semantic model status", exception);
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "无法连接 AI 服务，请检查服务状态", exception);
+        }
+        boolean largeAvailable = states.enabled("clip_large") && photoRepository.hasSemanticLargeIndex();
+        boolean baseAvailable = states.enabled("clip") && photoRepository.hasSemanticBaseIndex();
+        if (!largeAvailable && !baseAvailable) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "没有可用的照片语义索引，请启用 Chinese-CLIP 并在 AI 索引中补建");
+        }
+        AiServiceClient.EmbeddingResponse resp;
+        try {
+            resp = aiServiceClient.embedText(searchQuery, largeAvailable ? "clip_large" : "clip");
+        } catch (Exception exception) {
+            log.warn("Semantic search model failed", exception);
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "语义模型调用失败，请检查模型状态和 AI 服务日志", exception);
+        }
+        if (resp == null || resp.getEmbedding() == null
+                || resp.getEmbedding().size() != (largeAvailable ? 768 : 512)
+                || resp.getEmbedding().stream().anyMatch(value -> value == null || !Float.isFinite(value))) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "语义模型返回的向量无效");
+        }
         String vectorStr = vectorToString(resp.getEmbedding());
         boolean large = resp.getEmbedding().size() == 768;
         List<Photo> results = large ? photoRepository.findByLargeVectorSimilarity(vectorStr, threshold, 200)
                 : photoRepository.findByVectorSimilarity(vectorStr, threshold, 200);
-
-        results.sort((a, b) -> {
-            double distA = cosineDistance(large ? a.getLargeEmbedding() : a.getEmbedding(), resp.getEmbedding());
-            double distB = cosineDistance(large ? b.getLargeEmbedding() : b.getEmbedding(), resp.getEmbedding());
-            return Double.compare(distA, distB);
-        });
 
         if (hasFilters) {
             results = applyFilters(results, request);
@@ -169,15 +190,6 @@ public class SearchService {
         }
         List<PhotoDTO> page = photos.subList(start, end).stream().map(this::toDTO).toList();
         return new PageImpl<>(page, pageRequest, photos.size());
-    }
-
-    private double cosineDistance(float[] a, List<Float> b) {
-        if (a == null || b == null || a.length != b.size()) return 1.0;
-        float dot = 0;
-        for (int i = 0; i < a.length; i++) {
-            dot += a[i] * b.get(i);
-        }
-        return 1.0 - dot;
     }
 
     private String vectorToString(List<Float> vector) {

@@ -6,6 +6,7 @@ import lombok.Data;
 public class SearchRequest {
     private String query;
     private String type = "text"; // "text" or "semantic"
+    private Integer minSimilarity;
     private String startDate;
     private String endDate;
     private String location;

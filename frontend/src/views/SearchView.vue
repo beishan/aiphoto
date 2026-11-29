@@ -7,6 +7,8 @@ import { folderApi } from '@/api/folderApi'
 import type { Photo, Tag, ScanFolder } from '@/types'
 import PhotoCard from '@/components/PhotoCard.vue'
 import PhotoViewer from '@/components/PhotoViewer.vue'
+import { useSettingStore } from '@/stores/settingStore'
+import { ElMessage } from 'element-plus'
 
 const route = useRoute()
 const query = ref('')
@@ -19,6 +21,10 @@ const viewerVisible = ref(false)
 const viewerIndex = ref(0)
 const hasSearched = ref(false)
 const gridColumns = ref(12)
+const searchThreshold = ref(25)
+const searchError = ref('')
+const settingStore = useSettingStore()
+let searchSequence = 0
 
 // Filter state
 const showFilters = ref(false)
@@ -57,7 +63,10 @@ const gridStyle = computed(() => ({
   gridTemplateColumns: `repeat(${gridColumns.value}, 1fr)`
 }))
 
-onMounted(() => {
+onMounted(async () => {
+  if (!settingStore.loaded) await settingStore.fetchSettings()
+  const value = Number(settingStore.getSetting('ai_search_similarity_threshold', '25'))
+  searchThreshold.value = Number.isFinite(value) && value >= 0 && value <= 100 ? value : 25
   const q = route.query.q as string
   if (q) {
     query.value = q
@@ -94,6 +103,7 @@ function buildSearchParams(): SearchParams {
   if (filters.fileType) params.fileType = filters.fileType
   if (filters.startDate) params.startDate = filters.startDate
   if (filters.endDate) params.endDate = filters.endDate
+  if (searchType.value === 'semantic') params.minSimilarity = searchThreshold.value
   params.sortBy = filters.sortBy
   params.sortOrder = filters.sortOrder
   return params
@@ -104,16 +114,30 @@ async function handleSearch() {
   if (!query.value.trim() && activeFilterCount.value === 0) return
 
   loading.value = true
+  const sequence = ++searchSequence
+  searchError.value = ''
   hasSearched.value = true
   page.value = 0
   try {
     const params = buildSearchParams()
     const { data } = await searchApi.search(params)
+    if (sequence !== searchSequence) return
     results.value = data.content
     totalElements.value = data.totalElements
+  } catch (error: any) {
+    if (sequence !== searchSequence) return
+    results.value = []
+    totalElements.value = 0
+    searchError.value = error.response?.data?.message || '搜索失败，请检查网络和服务状态'
   } finally {
-    loading.value = false
+    if (sequence === searchSequence) loading.value = false
   }
+}
+
+async function updateSearchThreshold() {
+  try { await settingStore.updateSettings({ ai_search_similarity_threshold: String(searchThreshold.value) }) }
+  catch { ElMessage.error('保存相似度设置失败') }
+  if (hasSearched.value && searchType.value === 'semantic') void handleSearch()
 }
 
 // Auto-search when filters change (if already searched)
@@ -229,7 +253,7 @@ const fileTypeOptions = [
           placeholder="搜索照片..."
           class="search-input"
           clearable
-          @clear="hasSearched = false; results = []"
+          @clear="searchSequence++; loading = false; hasSearched = false; searchError = ''; results = []"
           @keyup.enter="handleSearch"
           autofocus
         >
@@ -240,6 +264,7 @@ const fileTypeOptions = [
       <el-button class="ep-control type-toggle" @click="toggleSearchType">
         {{ searchType === 'text' ? '全文' : '语义' }}
       </el-button>
+      <el-button type="primary" :loading="loading" @click="handleSearch">搜索</el-button>
 
       <el-button
         class="ep-control filter-btn"
@@ -252,6 +277,10 @@ const fileTypeOptions = [
         <span>筛选</span>
         <span v-if="activeFilterCount > 0" class="filter-badge">{{ activeFilterCount }}</span>
       </el-button>
+    </div>
+    <div v-if="searchType === 'semantic'" class="semantic-threshold">
+      <span>最低相似度 {{ searchThreshold }}%</span>
+      <el-slider v-model="searchThreshold" :min="0" :max="100" :step="5" aria-label="语义搜索最低相似度" @change="updateSearchThreshold" />
     </div>
 
     <!-- Active filter chips -->
@@ -386,11 +415,16 @@ const fileTypeOptions = [
       <div class="loading-spinner"></div>
     </div>
 
+    <div v-else-if="searchError" class="empty-state" role="alert">
+      <p>{{ searchError }}</p>
+      <el-button @click="handleSearch">重试</el-button>
+    </div>
     <div v-else-if="hasSearched && results.length === 0" class="empty-state">
       <svg viewBox="0 0 24 24" fill="currentColor" width="48" height="48" class="empty-icon">
         <path d="M10 2a8 8 0 105.293 14.293l4.707 4.707 1.414-1.414-4.707-4.707A8 8 0 0010 2zm0 2a6 6 0 110 12 6 6 0 010-12z" />
       </svg>
       <p>未找到匹配的照片</p>
+      <p v-if="searchType === 'semantic' && query.trim()">可降低最低相似度，或检查照片是否已建立对应模型的语义索引。</p>
       <el-button v-if="activeFilterCount > 0" class="ep-control btn-clear" @click="clearAllFilters(); handleSearch()">清除筛选重试</el-button>
     </div>
 
@@ -452,6 +486,21 @@ const fileTypeOptions = [
   align-items: center;
   gap: 10px;
   padding: 12px 16px;
+}
+
+.semantic-threshold {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 16px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.semantic-threshold span { flex-shrink: 0; }
+.semantic-threshold :deep(.el-slider) { width: min(280px, 45vw); }
+@media (max-width: 560px) {
+  .search-header { flex-wrap: wrap; }
+  .search-input-wrapper { flex: 1 0 100%; }
 }
 
 .search-input-wrapper {

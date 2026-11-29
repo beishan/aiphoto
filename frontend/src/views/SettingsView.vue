@@ -122,7 +122,7 @@ onMounted(async () => {
   }
   namingRule.value = settingStore.getSetting('photo_naming_rule', 'original')
   faceThreshold.value = Number(settingStore.getSetting('ai_face_cluster_threshold', '50'))
-  searchThreshold.value = Number(settingStore.getSetting('ai_search_similarity_threshold', '80'))
+  searchThreshold.value = Number(settingStore.getSetting('ai_search_similarity_threshold', '25'))
   detailedPrompt.value = settingStore.getSetting('ai_detailed_caption_prompt', '') || defaultDetailedPrompt
   communityPrompt.value = settingStore.getSetting('ai_qwen_abliterated_prompt', '') || defaultDetailedPrompt
   gemmaPrompt.value = settingStore.getSetting('ai_gemma_caption_prompt', '') || defaultDetailedPrompt
@@ -1674,7 +1674,7 @@ const systemStorageFolders = computed(() => [
               <span class="threshold-badge">{{ (searchThreshold / 100).toFixed(2) }}</span>
             </div>
             <div class="slider-row">
-              <el-slider v-model="searchThreshold" :min="20" :max="80" :step="5" @change="handleSearchThresholdChange" />
+              <el-slider v-model="searchThreshold" :min="0" :max="100" :step="5" @change="handleSearchThresholdChange" />
             </div>
           </div>
         </section>
