@@ -35,15 +35,16 @@ public class PhotoIndexingService {
     private final IndexResultService resultService;
     private final ObjectMapper objectMapper;
 
-    public record IndexPlan(long maxId, long total, boolean clip, boolean faces, boolean tags, boolean caption) {}
+    public record IndexPlan(long maxId, long total, boolean clip, boolean faces, boolean tags, boolean caption, boolean ocr) {}
 
     public IndexPlan planPendingPhotos() {
         var models = aiServiceClient.modelStatus();
         long max = photoRepository.maxPhotoId();
         boolean clip = models.enabled("clip"), faces = models.enabled("insightface");
         boolean tags = models.enabled("yolo"), caption = models.enabled("blip");
-        long total = photoRepository.countPendingIndex(0, max, clip, faces, tags, caption);
-        return new IndexPlan(max, total, clip, faces, tags, caption);
+        boolean ocr = models.enabled("ocr");
+        long total = photoRepository.countPendingIndex(0, max, clip, faces, tags, caption, ocr);
+        return new IndexPlan(max, total, clip, faces, tags, caption, ocr);
     }
 
     @Async
@@ -79,7 +80,7 @@ public class PhotoIndexingService {
                 public boolean hasNext() {
                     if (!batch.hasNext()) {
                         batch = photoRepository.pendingIndexIds(cursor, plan.maxId(), plan.clip(), plan.faces(),
-                                plan.tags(), plan.caption(), org.springframework.data.domain.PageRequest.of(0, 100)).iterator();
+                                plan.tags(), plan.caption(), plan.ocr(), org.springframework.data.domain.PageRequest.of(0, 100)).iterator();
                     }
                     return batch.hasNext();
                 }
@@ -115,6 +116,11 @@ public class PhotoIndexingService {
                             report(task, total, processed, succeeded, failed, id, filename, "检测物体和生成标签", failures);
                             stage(errors, "yolo", () -> resultService.saveTags(id,
                                     aiServiceClient.classify(data, filename)));
+                        }
+                        if (models.enabled("ocr") && !photo.isOcrIndexed()) {
+                            report(task, total, processed, succeeded, failed, id, filename, "OCR 文字识别", failures);
+                            stage(errors, "ocr", () -> resultService.saveOcr(id,
+                                    aiServiceClient.recognizeText(data, filename).text()));
                         }
                         if (models.enabled("blip") && !photo.isCaptionIndexed()) {
                             report(task, total, processed, succeeded, failed, id, filename, "生成图片描述", failures);

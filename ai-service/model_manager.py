@@ -15,13 +15,14 @@ from model_validation import validate_model_path
 import torch
 
 from models.blip_model import BLIPModel
+from models.ocr_model import OCRModel
 from models.clip_model import CLIPModel
 from models.insightface_model import InsightFaceModel
 from models.yolo_model import YOLOModel
 
 logger = logging.getLogger(__name__)
 
-MODEL_TYPES = ("clip", "insightface", "yolo", "blip")
+MODEL_TYPES = ("clip", "insightface", "yolo", "blip", "ocr")
 
 
 class ModelManager:
@@ -84,6 +85,7 @@ class ModelManager:
             "insightface": {"enabled": True, "path": "insightface/models/buffalo_l"},
             "yolo": {"enabled": True, "path": "ultralytics/yolov8n.pt"},
             "blip": {"enabled": False, "path": "blip2"},
+            "ocr": {"enabled": False, "path": "tesseract-zh-en", "device": "cpu"},
         }
 
     def _load_config(self) -> dict[str, dict[str, Any]]:
@@ -141,6 +143,8 @@ class ModelManager:
                 validate_model_path(name, path)
                 preference = setting.get("device", "auto")
                 cuda_available = torch.cuda.is_available()
+                if name == "ocr" and preference == "gpu":
+                    raise ValueError("Tesseract OCR 使用 CPU")
                 if preference == "gpu" and not cuda_available:
                     raise ValueError("CUDA GPU 不可用，请检查 GPU 部署配置或选择 CPU")
                 device = "cuda" if cuda_available and preference != "cpu" else "cpu"
@@ -157,6 +161,8 @@ class ModelManager:
                     self.models[name] = model
                 elif name == "yolo":
                     self.models[name] = YOLOModel(str(path), device=device)
+                elif name == "ocr":
+                    self.models[name] = OCRModel(str(path))
                 else:
                     self.models[name] = BLIPModel(str(path), device=device)
                 self._touch(name)

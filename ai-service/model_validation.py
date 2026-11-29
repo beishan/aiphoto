@@ -22,6 +22,11 @@ def validate_model_path(name: str, path: Path) -> None:
             raise ValueError("InsightFace 需要 <root>/models/<模型名> 目录")
         if len(list(path.glob("*.onnx"))) < 2:
             raise ValueError("InsightFace 至少需要检测和识别两个 ONNX 模型")
+    elif name == "ocr":
+        for filename in ("chi_sim.traineddata", "eng.traineddata"):
+            weights = path / filename
+            if not weights.is_file() or weights.stat().st_size == 0:
+                raise ValueError(f"OCR 模型目录缺少 {filename}")
     elif name == "blip":
         for filename in ("config.json", "preprocessor_config.json", "tokenizer_config.json"):
             config = path / filename

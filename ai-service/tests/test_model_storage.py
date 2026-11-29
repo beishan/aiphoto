@@ -15,7 +15,7 @@ def model_doubles():
     torch.cuda = types.SimpleNamespace(is_available=lambda: False)
     doubles = {"torch": torch}
     for name, model_class in (("clip", "CLIPModel"), ("insightface", "InsightFaceModel"),
-                              ("yolo", "YOLOModel"), ("blip", "BLIPModel")):
+                              ("yolo", "YOLOModel"), ("blip", "BLIPModel"), ("ocr", "OCRModel")):
         module = types.ModuleType(f"models.{name}_model")
         setattr(module, model_class, Mock())
         doubles[module.__name__] = module

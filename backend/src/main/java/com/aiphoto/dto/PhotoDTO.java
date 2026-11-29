@@ -16,6 +16,7 @@ public class PhotoDTO {
     private Integer rating;
     private String note;
     private String aiCaption;
+    private String ocrText;
     private Integer width;
     private Integer height;
     private Long fileSize;

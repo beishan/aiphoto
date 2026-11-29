@@ -183,6 +183,12 @@ public class AiServiceClient {
         }
     }
 
+    public OcrResponse recognizeText(byte[] data, String filename) {
+        return postImage("/ai/ocr", data, filename, OcrResponse.class);
+    }
+
+    public record OcrResponse(String text) {}
+
     @Data
     public static class CaptionResponse {
         private String caption;

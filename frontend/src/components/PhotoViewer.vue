@@ -39,14 +39,19 @@ const showCreateAlbum = ref(false)
 
 const currentPhoto = computed(() => props.photos[currentIndex.value])
 const previewCaption = ref<string | null>(null)
+const previewOcr = ref<string | null>(null)
 watch([() => props.show, () => currentPhoto.value?.id], async ([show, id], _previous, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
   previewCaption.value = show ? currentPhoto.value?.aiCaption ?? null : null
+  previewOcr.value = null
   if (!show || !id) return
   try {
     const { data } = await photoApi.get(id)
-    if (active) previewCaption.value = data.aiCaption
+    if (active) {
+      previewCaption.value = data.aiCaption
+      previewOcr.value = data.ocrText ?? null
+    }
   } catch { /* Keep the caption already present in the photo list. */ }
 }, { immediate: true })
 const indexingPhoto = ref(false)
@@ -417,6 +422,10 @@ onUnmounted(() => {
             <div class="info-row" v-if="currentPhoto.width">
               <span class="info-label">尺寸</span>
               <span class="info-value">{{ currentPhoto.width }} x {{ currentPhoto.height }}</span>
+            </div>
+            <div class="info-row" v-if="previewOcr">
+              <span class="info-label">识别文字</span>
+              <span class="info-value" style="white-space: pre-wrap; overflow-wrap: anywhere">{{ previewOcr }}</span>
             </div>
             <div class="info-row" v-if="currentPhoto.note">
               <span class="info-label">备注</span>

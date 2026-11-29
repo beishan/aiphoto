@@ -44,6 +44,9 @@ public class Photo {
     @Column(columnDefinition = "TEXT")
     private String aiCaption;
 
+    @Column(columnDefinition = "TEXT")
+    private String ocrText;
+
     /**
      * CLIP 512-dimensional embedding vector stored as float array.
      * In PostgreSQL this maps to a vector(512) column via pgvector.
@@ -60,6 +63,9 @@ public class Photo {
 
     @Column(nullable = false)
     private boolean captionIndexed;
+
+    @Column(nullable = false)
+    private boolean ocrIndexed;
 
     /** User whose settings apply to background indexing; null for legacy imports. */
     private Long aiOwnerId;

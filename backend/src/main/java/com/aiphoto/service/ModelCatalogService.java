@@ -13,6 +13,7 @@ import java.util.Map;
 @Slf4j
 @Service
 public class ModelCatalogService {
+    private static final String OCR_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/";
     private static final String BLIP_ID = "blip2-opt-2.7b";
     private static final String BLIP_SOURCE = "Salesforce/" + BLIP_ID;
     private static final String BLIP_URL = "https://huggingface.co/" + BLIP_SOURCE
@@ -22,6 +23,10 @@ public class ModelCatalogService {
     record DownloadFile(String filename, String url) {}
 
     List<DownloadFile> getDownloadFiles(String modelId) {
+        if ("tesseract-zh-en".equals(modelId)) {
+            return List.of("chi_sim.traineddata", "eng.traineddata").stream()
+                    .map(file -> new DownloadFile(file, OCR_URL + file)).toList();
+        }
         if (!BLIP_ID.equals(modelId)) return List.of();
         return List.of("config.json", "generation_config.json", "preprocessor_config.json",
                 "processor_config.json", "tokenizer_config.json", "special_tokens_map.json",
@@ -36,7 +41,7 @@ public class ModelCatalogService {
         FACE_RECOGNITION("face_recognition", "人脸识别模型", "InsightFace Recognition", "vision"),
         IMAGE_CLASSIFICATION("image_classification", "图片分类模型", "YOLOv8 Classification", "vision"),
         IMAGE_CAPTION("image_caption", "图片描述模型", "BLIP-2 Caption", "vision"),
-        OCR("ocr", "OCR 文字识别模型", "PaddleOCR", "vision"),
+        OCR("ocr", "OCR 文字识别模型", "Tesseract OCR", "vision"),
         IMAGE_VECTOR("image_vector", "图片向量模型", "Chinese-CLIP", "embedding"),
         SIMILAR_IMAGE("similar_image", "相似图片识别模型", " perceptual Hash + CLIP", "embedding"),
         DUPLICATE_DETECTION("duplicate_detection", "重复照片检测模型", "pHash + MD5", "utility"),
@@ -93,6 +98,8 @@ public class ModelCatalogService {
                 online("yolov8s", "YOLOv8s", ModelType.OBJECT_DETECTION,
                         "https://github.com/ultralytics/assets/releases/download/v8.2.0/yolov8s.pt",
                         "yolov8s.pt", 0, "ultralytics/assets"),
+                online("tesseract-zh-en", "Tesseract 简体中文 / 英文", ModelType.OCR,
+                        OCR_URL + "chi_sim.traineddata", "tesseract-zh-en", 0, "tesseract-ocr/tessdata_fast"),
                 online(BLIP_ID, "BLIP-2 OPT 2.7B", ModelType.IMAGE_CAPTION,
                         BLIP_URL + "config.json", BLIP_ID, BLIP_DOWNLOAD_BYTES, BLIP_SOURCE)
         );
@@ -106,7 +113,7 @@ public class ModelCatalogService {
                 Map.entry("modelName", modelName),
                 Map.entry("installedArtifact", ModelArtifactService.artifactPath(modelName, filename)),
                 Map.entry("typeLabel", type.getLabel()), Map.entry("version", "官方权重"),
-                Map.entry("size", size), Map.entry("device", "CPU/GPU"),
+                Map.entry("size", size), Map.entry("device", "ocr".equals(modelName) ? "CPU" : "CPU/GPU"),
                 Map.entry("precision", "blip".equals(modelName) ? "GPU FP16 / CPU FP32" : "FP32"),
                 Map.entry("performance", "取决于硬件"), Map.entry("source", source),
                 Map.entry("url", url), Map.entry("filename", filename));
@@ -120,6 +127,7 @@ public class ModelCatalogService {
             case "image_vector", "similar_image" -> "clip";
             case "face_detection", "face_recognition" -> "insightface";
             case "object_detection", "image_classification" -> "yolo";
+            case "ocr" -> "ocr";
             case "image_caption" -> "blip";
             default -> null; // Not directly supported by AI service yet
         };

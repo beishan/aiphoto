@@ -144,6 +144,16 @@ public class IndexResultService {
         photoRepository.save(photo);
     }
 
+    @Transactional
+    public void saveOcr(Long photoId, String text) {
+        if (text == null) throw new IllegalArgumentException("OCR 服务未返回识别结果");
+        Photo photo = locked(photoId);
+        if (photo.isOcrIndexed()) return;
+        photo.setOcrText(text.replace("\u0000", ""));
+        photo.setOcrIndexed(true);
+        photoRepository.save(photo);
+    }
+
     private Photo locked(Long id) {
         return photoRepository.findForIndexing(id)
                 .orElseThrow(() -> new IllegalArgumentException("照片不存在或已删除"));

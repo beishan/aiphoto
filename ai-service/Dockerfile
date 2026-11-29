@@ -13,7 +13,7 @@ RUN apt-get update && apt-get install -y \
     libgl1-mesa-glx \
     libglib2.0-0 \
     build-essential \
-    wget unzip ffmpeg \
+    wget unzip ffmpeg tesseract-ocr \
     && rm -rf /var/lib/apt/lists/*
 
 # Models are never baked into the image or downloaded at startup.
@@ -30,7 +30,7 @@ RUN --mount=type=cache,id=aiphoto-ai-pip,target=/root/.cache/pip,sharing=locked 
 
 # Keep release metadata after the expensive dependency layer. Changing only the
 # application version must not invalidate downloaded and installed Python packages.
-ARG APP_VERSION=0.26.63
+ARG APP_VERSION=0.26.64
 ENV APP_VERSION=${APP_VERSION}
 LABEL com.aiphoto.managed="true" \
       com.aiphoto.storage-migration="true" \

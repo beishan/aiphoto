@@ -155,7 +155,9 @@ public class PhotoService {
     public PhotoDTO getPhoto(Long id) {
         Photo photo = photoRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Photo not found"));
-        return toDTO(photo);
+        PhotoDTO dto = toDTO(photo);
+        dto.setOcrText(photo.getOcrText());
+        return dto;
     }
 
     public PhotoDetailDTO getPhotoDetail(Long id) {

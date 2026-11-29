@@ -33,7 +33,7 @@ class PhotoIndexingServiceTest {
         task.setId(2L);
         task.setType(AiTask.TaskType.INDEX);
         var models = new AiServiceClient.ModelOverview();
-        models.setModels(List.of(state("clip"), state("insightface"), state("yolo")));
+        models.setModels(List.of(state("clip"), state("insightface"), state("yolo"), state("ocr")));
         when(client.modelStatus()).thenReturn(models);
         when(tasks.findById(2L)).thenReturn(Optional.of(task));
         when(photos.findById(1L)).thenReturn(Optional.of(photo));
@@ -46,20 +46,24 @@ class PhotoIndexingServiceTest {
         var tags = new AiServiceClient.ClassifyResponse();
         tags.setTags(List.of());
         when(client.classify(data, "image.jpg")).thenReturn(tags);
+        when(client.recognizeText(data, "image.jpg")).thenReturn(new AiServiceClient.OcrResponse("中文 OCR"));
         when(settings.getSetting(42L, "ai_face_cluster_threshold")).thenReturn("80");
         var service = new PhotoIndexingService(client, photos, tasks,
                 mock(ProgressWebSocketHandler.class), storage, settings, writer, new ObjectMapper());
         service.indexPhotos(2L, List.of(1L));
         verify(writer).saveFaces(eq(1L), eq(faces), doubleThat(value -> Math.abs(value - 0.2) < 1e-8));
         verify(writer).saveTags(1L, tags);
+        verify(writer).saveOcr(1L, "中文 OCR");
         verify(client, never()).caption(any(), any());
         assertThat(task.getStatus()).isEqualTo(AiTask.TaskStatus.FAILED);
         assertThat(task.getResultJson()).contains("clip", "missing weights");
         photo.setFacesIndexed(true);
         photo.setTagsIndexed(true);
+        photo.setOcrIndexed(true);
         service.indexPhotos(2L, List.of(1L));
         verify(client, times(1)).detectFaces(data, "image.jpg");
         verify(client, times(1)).classify(data, "image.jpg");
+        verify(client, times(1)).recognizeText(data, "image.jpg");
     }
 
     @Test
@@ -73,19 +77,19 @@ class PhotoIndexingServiceTest {
         var task = new AiTask(); task.setId(7L); task.setType(AiTask.TaskType.INDEX);
         when(tasks.findById(7L)).thenReturn(Optional.of(task));
         var first = java.util.stream.LongStream.rangeClosed(1, 100).boxed().toList();
-        when(photos.pendingIndexIds(eq(0L), eq(101L), eq(true), eq(false), eq(false), eq(false), any())).thenReturn(first);
-        when(photos.pendingIndexIds(eq(100L), eq(101L), eq(true), eq(false), eq(false), eq(false), any())).thenReturn(List.of(101L));
-        when(photos.pendingIndexIds(eq(101L), eq(101L), eq(true), eq(false), eq(false), eq(false), any())).thenReturn(List.of());
+        when(photos.pendingIndexIds(eq(0L), eq(101L), eq(true), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(first);
+        when(photos.pendingIndexIds(eq(100L), eq(101L), eq(true), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(List.of(101L));
+        when(photos.pendingIndexIds(eq(101L), eq(101L), eq(true), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(List.of());
         var mapper = new ObjectMapper();
         var service = new PhotoIndexingService(client, photos, tasks, mock(ProgressWebSocketHandler.class),
                 mock(LocalStorageService.class), mock(SettingService.class), mock(IndexResultService.class), mapper);
-        service.indexPendingPhotos(7L, new PhotoIndexingService.IndexPlan(101, 101, true, false, false, false), 1L);
+        service.indexPendingPhotos(7L, new PhotoIndexingService.IndexPlan(101, 101, true, false, false, false, false), 1L);
         var result = mapper.readTree(task.getResultJson());
         assertThat(result.get("failed").asInt()).isEqualTo(101);
         assertThat(result.get("failures").size()).isEqualTo(100);
         assertThat(result.get("failuresTruncated").asBoolean()).isTrue();
         assertThat(task.getProgress()).isEqualTo(100);
-        verify(photos, times(3)).pendingIndexIds(anyLong(), eq(101L), eq(true), eq(false), eq(false), eq(false),
+        verify(photos, times(3)).pendingIndexIds(anyLong(), eq(101L), eq(true), eq(false), eq(false), eq(false), eq(false),
                 argThat(page -> page.getPageSize() == 100 && page.getOffset() == 0));
     }
 

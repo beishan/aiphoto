@@ -407,6 +407,7 @@ const modelLabels: Record<ModelName, string> = {
   insightface: 'InsightFace 人脸模型',
   yolo: 'YOLO 目标检测模型',
   blip: 'BLIP-2 图片描述模型',
+  ocr: 'Tesseract 文字识别模型',
 }
 
 const typeToAiName = computed(() => Object.fromEntries(modelCatalog.value.map(item => [item.key, item.modelName])))
@@ -1084,7 +1085,7 @@ const systemStorageFolders = computed(() => [
                     <el-select v-model="model.device" size="small" aria-label="运行设备" placeholder="自动（优先 GPU）" style="width: 155px">
                       <el-option label="自动（优先 GPU）" value="auto" />
                       <el-option label="CPU" value="cpu" />
-                      <el-option label="GPU" value="gpu" />
+                      <el-option v-if="model.name !== 'ocr'" label="GPU" value="gpu" />
                     </el-select>
                   </div>
                   <div class="model-config-footer">
@@ -1270,7 +1271,7 @@ const systemStorageFolders = computed(() => [
             <div class="setting-info">
               <span class="label-text">补建照片索引</span>
               <span class="label-desc">
-                给旧照片补上已启用模型缺失的索引。Chinese-CLIP 用于语义搜索，InsightFace 用于识别人脸。
+                给旧照片补上已启用模型缺失的索引。Chinese-CLIP 用于语义搜索，InsightFace 用于识别人脸，OCR 用于提取可搜索的图片文字。
                 补建在后台执行，已经建立的索引会保留。
               </span>
             </div>
