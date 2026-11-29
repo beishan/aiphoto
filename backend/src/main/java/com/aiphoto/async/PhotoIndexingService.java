@@ -12,6 +12,7 @@ import com.aiphoto.storage.LocalStorageService;
 import com.aiphoto.websocket.ProgressWebSocketHandler;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PostConstruct;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -21,6 +22,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import com.aiphoto.entity.AiTask.TaskStatus;
 
 @Slf4j
 @Component
@@ -34,6 +38,70 @@ public class PhotoIndexingService {
     private final SettingService settingService;
     private final IndexResultService resultService;
     private final ObjectMapper objectMapper;
+    private final Object taskMonitor = new Object();
+
+    @PostConstruct
+    void closeInterruptedTasks() {
+        var interrupted = aiTaskRepository.findByStatusIn(
+                List.of(TaskStatus.PENDING, TaskStatus.RUNNING, TaskStatus.PAUSED));
+        for (AiTask task : interrupted) {
+            if (task.getType() != AiTask.TaskType.INDEX) continue;
+            task.setStatus(TaskStatus.STOPPED);
+            task.setFinishedAt(LocalDateTime.now());
+            aiTaskRepository.save(task);
+        }
+    }
+
+    public AiTask control(Long id, String action) {
+        synchronized (taskMonitor) {
+            AiTask task = aiTaskRepository.findById(id).orElseThrow(
+                    () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "任务不存在"));
+            if (task.getType() != AiTask.TaskType.INDEX || action == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不支持此任务操作");
+            }
+            TaskStatus status = task.getStatus();
+            boolean running = status == TaskStatus.PENDING || status == TaskStatus.RUNNING;
+            TaskStatus next = switch (action) {
+                case "pause" -> running ? TaskStatus.PAUSED : null;
+                case "resume" -> status == TaskStatus.PAUSED ? TaskStatus.RUNNING : null;
+                case "stop" -> running || status == TaskStatus.PAUSED ? TaskStatus.STOPPED : null;
+                default -> null;
+            };
+            if (next == null) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "任务当前状态不支持此操作");
+            }
+            task.setStatus(next);
+            if (next == TaskStatus.STOPPED) task.setFinishedAt(LocalDateTime.now());
+            aiTaskRepository.save(task);
+            taskMonitor.notifyAll();
+            return task;
+        }
+    }
+
+    private void awaitRunnable(AiTask task) {
+        synchronized (taskMonitor) {
+            while (true) {
+                TaskStatus status = aiTaskRepository.findById(task.getId()).orElseThrow().getStatus();
+                if (status == TaskStatus.STOPPED) throw new IndexStopped();
+                if (status != TaskStatus.PAUSED) return;
+                try {
+                    taskMonitor.wait();
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new IndexStopped();
+                }
+            }
+        }
+    }
+
+    private static class IndexStopped extends RuntimeException {}
+
+    private void saveProgress(AiTask task) {
+        synchronized (taskMonitor) {
+            awaitRunnable(task);
+            aiTaskRepository.save(task);
+        }
+    }
 
     public record IndexPlan(long maxId, long total, boolean clip, boolean faces, boolean tags, boolean caption, boolean ocr) {}
 
@@ -65,14 +133,17 @@ public class PhotoIndexingService {
     private void runIndex(Long taskId, List<Long> photoIds, Long requestingUserId, IndexPlan plan) {
         AiTask task = aiTaskRepository.findById(taskId).orElse(null);
         if (task == null) return;
-        task.setStatus(AiTask.TaskStatus.RUNNING);
-        aiTaskRepository.save(task);
         List<Map<String, Object>> failures = new ArrayList<>();
         long succeeded = 0;
         long failed = 0;
         long processed = 0;
         long total = plan == null ? photoIds.size() : plan.total();
         try {
+            synchronized (taskMonitor) {
+                awaitRunnable(task);
+                task.setStatus(TaskStatus.RUNNING);
+                aiTaskRepository.save(task);
+            }
             var models = aiServiceClient.modelStatus();
             java.util.Iterator<Long> ids = plan == null ? photoIds.iterator() : new java.util.Iterator<>() {
                 private long cursor = 0;
@@ -87,6 +158,7 @@ public class PhotoIndexingService {
                 public Long next() { Long id = batch.next(); cursor = id; return id; }
             };
             while (ids.hasNext()) {
+                awaitRunnable(task);
                 Long id = ids.next();
                 Map<String, String> errors = new LinkedHashMap<>();
                 Photo photo = photoRepository.findById(id).orElse(null);
@@ -127,6 +199,8 @@ public class PhotoIndexingService {
                             stage(errors, "blip", () -> resultService.saveCaption(id,
                                     aiServiceClient.caption(data, filename).getCaption()));
                         }
+                    } catch (IndexStopped stopped) {
+                        throw stopped;
                     } catch (Exception exception) {
                         errors.put("storage", error(exception));
                     }
@@ -139,7 +213,7 @@ public class PhotoIndexingService {
                 processed++;
                 task.setProgress((int) Math.min(99, processed * 100 / Math.max(1, total)));
                 if (processed % 10 == 0 || processed == total) {
-                    aiTaskRepository.save(task);
+                    saveProgress(task);
                     send(task, "已处理 " + processed + "/" + total);
                 }
             }
@@ -147,15 +221,27 @@ public class PhotoIndexingService {
             task.setProgress(100);
             task.setResultJson(json(Map.of("total", processed, "planned", total, "succeeded", succeeded,
                     "failed", failed, "failures", failures, "failuresTruncated", failed > failures.size())));
+        } catch (IndexStopped stopped) {
+            task.setStatus(TaskStatus.STOPPED);
         } catch (Exception exception) {
             log.error("AI indexing failed", exception);
             task.setStatus(AiTask.TaskStatus.FAILED);
             task.setResultJson(json(Map.of("error", error(exception))));
         } finally {
-            task.setFinishedAt(LocalDateTime.now());
-            aiTaskRepository.save(task);
+            synchronized (taskMonitor) {
+                var current = aiTaskRepository.findById(taskId).orElseThrow();
+                if (current.getStatus() == TaskStatus.STOPPED || task.getStatus() == TaskStatus.STOPPED) {
+                    task.setStatus(TaskStatus.STOPPED);
+                    task.setProgress((int) Math.min(99, processed * 100 / Math.max(1, total)));
+                    task.setResultJson(json(Map.of("total", processed, "planned", total, "succeeded", succeeded,
+                            "failed", failed, "failures", failures, "failuresTruncated", failed > failures.size())));
+                }
+                task.setFinishedAt(LocalDateTime.now());
+                aiTaskRepository.save(task);
+            }
             send(task, task.getStatus() == AiTask.TaskStatus.COMPLETED
-                    ? "AI 分析完成" : "部分 AI 分析失败，成功阶段已保存，可重试未完成阶段");
+                    ? "AI 分析完成" : task.getStatus() == TaskStatus.STOPPED
+                    ? "AI 分析已停止" : "部分 AI 分析失败，成功阶段已保存，可重试未完成阶段");
         }
     }
 
@@ -172,7 +258,7 @@ public class PhotoIndexingService {
         details.put("updatedAt", LocalDateTime.now().toString());
         details.put("failures", failures);
         task.setResultJson(json(details));
-        aiTaskRepository.save(task);
+        saveProgress(task);
     }
     private void stage(Map<String, String> errors, String name, Runnable action) {
         try {

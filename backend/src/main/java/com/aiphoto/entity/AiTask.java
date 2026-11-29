@@ -43,6 +43,6 @@ public class AiTask {
     }
 
     public enum TaskStatus {
-        PENDING, RUNNING, COMPLETED, FAILED
+        PENDING, RUNNING, PAUSED, STOPPED, COMPLETED, FAILED
     }
 }

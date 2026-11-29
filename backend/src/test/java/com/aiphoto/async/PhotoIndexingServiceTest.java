@@ -17,6 +17,43 @@ import org.junit.jupiter.api.Test;
 
 class PhotoIndexingServiceTest {
     @Test
+    void stoppingDuringInferenceKeepsCompletedStageAndSkipsTheNextStage() throws Exception {
+        var client = mock(AiServiceClient.class);
+        var photos = mock(PhotoRepository.class);
+        var tasks = mock(AiTaskRepository.class);
+        var storage = mock(LocalStorageService.class);
+        var writer = mock(IndexResultService.class);
+        var service = new PhotoIndexingService(client, photos, tasks,
+                mock(ProgressWebSocketHandler.class), storage, mock(SettingService.class), writer, new ObjectMapper());
+        var task = new AiTask();
+        task.setId(9L);
+        task.setType(AiTask.TaskType.INDEX);
+        var photo = new Photo();
+        photo.setFilePath("photo.png");
+        photo.setOriginalFilename("photo.png");
+        var models = new AiServiceClient.ModelOverview();
+        models.setModels(List.of(state("clip"), state("ocr")));
+        var embedding = new AiServiceClient.EmbeddingResponse();
+        embedding.setEmbedding(List.of(0.1f));
+        byte[] data = {1};
+        when(tasks.findById(9L)).thenReturn(Optional.of(task));
+        when(photos.findById(1L)).thenReturn(Optional.of(photo));
+        when(storage.downloadBytes("photo.png")).thenReturn(data);
+        when(client.modelStatus()).thenReturn(models);
+        when(client.embed(data, "photo.png")).thenAnswer(call -> {
+            service.control(9L, "stop");
+            return embedding;
+        });
+
+        service.indexPhotos(9L, List.of(1L));
+
+        verify(writer).saveEmbedding(1L, embedding.getEmbedding());
+        verify(client, never()).recognizeText(any(), any());
+        assertThat(task.getStatus()).isEqualTo(AiTask.TaskStatus.STOPPED);
+        assertThat(task.getProgress()).isZero();
+    }
+
+    @Test
     void clipFailureDoesNotBlockOtherStagesAndRetriesSkipSavedFaces() throws Exception {
         AiServiceClient client = mock(AiServiceClient.class);
         PhotoRepository photos = mock(PhotoRepository.class);

@@ -761,7 +761,7 @@ const indexingChecked = ref(false)
 let indexingTimer: ReturnType<typeof setTimeout> | undefined
 let indexingMounted = true
 const indexingRunning = computed(() => !!indexingJob.value &&
-  (!indexingStatus.value || ['PENDING', 'RUNNING'].includes(indexingStatus.value.status)))
+  (!indexingStatus.value || ['PENDING', 'RUNNING', 'PAUSED'].includes(indexingStatus.value.status)))
 
 async function pollIndexing() {
   const job = indexingJob.value
@@ -812,7 +812,7 @@ async function refreshTaskResult() {
     taskResult.value = data
   } catch { /* Retry on the next refresh. */ }
   if (taskResultVisible.value && taskResult.value?.id === id &&
-      ['RUNNING', 'PENDING'].includes(taskResult.value.status)) {
+      ['RUNNING', 'PENDING', 'PAUSED'].includes(taskResult.value.status)) {
     taskDetailTimer = setTimeout(refreshTaskResult, 2000)
   }
 }
@@ -836,9 +836,29 @@ async function loadTasks() {
   } catch { /* ignore */ }
 }
 
+const controllingTask = ref<number | null>(null)
+function canControlTask(task: AiTask) {
+  return task.type === 'INDEX' && ['PENDING', 'RUNNING', 'PAUSED'].includes(task.status)
+}
+async function controlTask(task: AiTask, action: 'pause' | 'resume' | 'stop') {
+  if (controllingTask.value !== null) return
+  controllingTask.value = task.id
+  try {
+    const { data } = await taskApi.control(task.id, action)
+    tasks.value = tasks.value.map(row => row.id === data.id ? data : row)
+    if (taskResult.value?.id === data.id) taskResult.value = data
+    if (indexingJob.value?.taskId === data.id) indexingStatus.value = data
+  } catch (error: any) {
+    message.error(error?.response?.data?.message || '任务操作失败，请刷新后重试')
+    void loadTasks()
+  } finally {
+    controllingTask.value = null
+  }
+}
+
 const filteredTasks = computed(() => {
   if (taskFilter.value === 'all') return tasks.value
-  if (taskFilter.value === 'running') return tasks.value.filter(t => t.status === 'RUNNING' || t.status === 'PENDING')
+  if (taskFilter.value === 'running') return tasks.value.filter(t => ['RUNNING', 'PENDING', 'PAUSED'].includes(t.status))
   return tasks.value.filter(t => t.status === taskFilter.value.toUpperCase())
 })
 
@@ -857,6 +877,8 @@ function getTaskStatusText(status: string): string {
   const map: Record<string, string> = {
     PENDING: '等待中',
     RUNNING: '运行中',
+    PAUSED: '已暂停',
+    STOPPED: '已停止',
     COMPLETED: '已完成',
     FAILED: '失败',
   }
@@ -1349,10 +1371,14 @@ const systemStorageFolders = computed(() => [
               <el-table-column label="完成时间" min-width="165">
                 <template #default="{ row }">{{ row.finishedAt ? formatDate(row.finishedAt) : '—' }}</template>
               </el-table-column>
-              <el-table-column label="结果" width="100">
+              <el-table-column label="操作" min-width="184">
                 <template #default="{ row }">
                   <el-button v-if="row.resultJson || row.type === 'INDEX'" link type="primary" @click="showTaskResult(row)">查看详情</el-button>
-                  <span v-else>—</span>
+                  <template v-if="canControlTask(row)">
+                    <el-button v-if="row.status === 'PAUSED'" link type="primary" :disabled="controllingTask !== null" @click="controlTask(row, 'resume')">继续</el-button>
+                    <el-button v-else link :disabled="controllingTask !== null" @click="controlTask(row, 'pause')">暂停</el-button>
+                    <el-button link type="danger" :disabled="controllingTask !== null" @click="controlTask(row, 'stop')">停止</el-button>
+                  </template>
                 </template>
               </el-table-column>
             </el-table>
@@ -1361,6 +1387,7 @@ const systemStorageFolders = computed(() => [
             width="min(640px, 92vw)" @closed="closeTaskResult">
             <template v-if="taskResult?.type === 'INDEX'">
               <p>状态：{{ getTaskStatusText(taskResult.status) }} · 进度：{{ taskResult.progress }}%</p>
+              <p v-if="canControlTask(taskResult)">暂停或停止会在当前处理阶段结束后生效，已保存的索引会保留。</p>
               <p v-if="taskDetails.planned != null">计划 {{ taskDetails.planned }} 张，已处理 {{ taskDetails.processed ?? taskDetails.total ?? 0 }} 张，成功 {{ taskDetails.succeeded ?? 0 }} 张，失败 {{ taskDetails.failed ?? 0 }} 张</p>
               <p v-if="taskDetails.stage">当前：{{ taskDetails.stage }} · 照片 #{{ taskDetails.photoId }} {{ taskDetails.filename }}</p>
               <p v-if="taskDetails.updatedAt">更新于 {{ formatDate(taskDetails.updatedAt) }}</p>

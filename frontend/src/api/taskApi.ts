@@ -4,7 +4,7 @@ import type { PageResponse } from '@/types'
 export interface AiTask {
   id: number
   type: 'INDEX' | 'TRAIN' | 'DEDUP' | 'CAPTION' | 'BATCH_EMBED'
-  status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED'
+  status: 'PENDING' | 'RUNNING' | 'PAUSED' | 'STOPPED' | 'COMPLETED' | 'FAILED'
   progress: number
   photoIdsJson: string | null
   resultJson: string | null
@@ -13,6 +13,9 @@ export interface AiTask {
 }
 
 export const taskApi = {
+  control(id: number, action: 'pause' | 'resume' | 'stop') {
+    return http.post<AiTask>(`/tasks/${id}/control`, { action })
+  },
   list(page = 0, size = 20) {
     return http.get<PageResponse<AiTask>>('/tasks', { params: { page, size } })
   },
