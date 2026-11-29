@@ -65,6 +65,7 @@ export interface DownloadTask {
   progress: number
   status: DownloadStatus
   errorMessage: string | null
+  activeNode?: string | null
   startTime: string | null
   endTime: string | null
 }
@@ -211,11 +212,11 @@ export const settingApi = {
   },
 
   getModelDownloadProxy() {
-    return http.get<{ proxyId: number | null; options: { id: number; name: string }[] }>('/settings/models/download-proxy')
+    return http.get<{ proxyId: number | null; nodeGroupId: number | null; node: string | null; options: { id: number; name: string; type: string }[] }>('/settings/models/download-proxy')
   },
 
-  setModelDownloadProxy(proxyId: number | null) {
-    return http.put<void>('/settings/models/download-proxy', { proxyId })
+  setModelDownloadProxy(proxyId: number | null, nodeGroupId: number | null, node: string | null) {
+    return http.put<void>('/settings/models/download-proxy', { proxyId, nodeGroupId, node })
   },
 
   // Model download management

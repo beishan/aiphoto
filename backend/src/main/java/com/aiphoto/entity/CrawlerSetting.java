@@ -44,6 +44,8 @@ public class CrawlerSetting {
             com.aiphoto.service.CrawlDiskGuard.Mode.OFF;
     private double diskLimitValue;
     private Long modelDownloadProxyId;
+    private Long modelDownloadNodeGroupId;
+    private String modelDownloadNode;
     @UpdateTimestamp
     private LocalDateTime updatedAt;
 }

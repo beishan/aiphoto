@@ -12,13 +12,18 @@ final class SystemProxyHttpClient {
 
     static HttpClient.Builder configureProxy(HttpClient.Builder builder,
             CrawlerProxy proxy, CrawlerSecretService secrets) {
-        builder.proxy(ProxySelector.of(new InetSocketAddress(proxy.getHost(), proxy.getPort())));
+        return configureProxy(builder, proxy, secrets, proxy.getHost(), proxy.getPort());
+    }
+
+    static HttpClient.Builder configureProxy(HttpClient.Builder builder,
+            CrawlerProxy proxy, CrawlerSecretService secrets, String host, int port) {
+        builder.proxy(ProxySelector.of(new InetSocketAddress(host, port)));
         if (proxy.getUsername() != null && !proxy.getUsername().isBlank()) {
             builder.authenticator(new Authenticator() {
                 protected PasswordAuthentication getPasswordAuthentication() {
                     if (getRequestorType() != RequestorType.PROXY
-                            || !proxy.getHost().equalsIgnoreCase(getRequestingHost())
-                            || proxy.getPort() != getRequestingPort()) return null;
+                            || !host.equalsIgnoreCase(getRequestingHost())
+                            || port != getRequestingPort()) return null;
                     String password = secrets.decrypt(proxy.getPasswordCiphertext());
                     return new PasswordAuthentication(proxy.getUsername(), password == null ? new char[0] : password.toCharArray());
                 }

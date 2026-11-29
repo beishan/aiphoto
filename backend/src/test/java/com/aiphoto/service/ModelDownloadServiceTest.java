@@ -61,7 +61,7 @@ class ModelDownloadServiceTest {
             var settings = mock(CrawlerSettingRepository.class);
             var proxies = mock(CrawlerProxyRepository.class);
             var secrets = mock(CrawlerSecretService.class);
-            var proxyService = new ModelDownloadProxyService(settings, proxies, secrets);
+            var proxyService = new ModelDownloadProxyService(settings, proxies, secrets, null, null, null, null);
             var globalSetting = new CrawlerSetting();
             when(settings.findById(1L)).thenReturn(Optional.of(globalSetting));
             if ("system".equals(route)) {
@@ -73,7 +73,7 @@ class ModelDownloadServiceTest {
                 proxy.setPasswordCiphertext("encrypted");
                 when(secrets.decrypt("encrypted")).thenReturn("secret");
                 when(proxies.findById(42L)).thenReturn(Optional.of(proxy));
-                proxyService.select(42L);
+                proxyService.select(42L, null, null);
                 verify(settings).save(globalSetting);
                 assertThat(proxyService.getConfiguration().proxyId()).isEqualTo(42L);
             }
@@ -115,6 +115,8 @@ class ModelDownloadServiceTest {
         List<Runnable> queue = new ArrayList<>();
         var artifacts = mock(ModelArtifactService.class);
         var proxy = mock(ModelDownloadProxyService.class);
+        when(proxy.download(any(), any())).thenAnswer(call ->
+                call.<ModelDownloadProxyService.Transfer>getArgument(1).download(call.getArgument(0), null));
         var service = new ModelDownloadService(catalog, management, artifacts, queue::add, "", proxy);
         var requests = new java.util.concurrent.CopyOnWriteArrayList<String>();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

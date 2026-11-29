@@ -798,3 +798,5 @@ ALTER TABLE crawler_settings ADD COLUMN IF NOT EXISTS disk_limit_mode VARCHAR(16
 ALTER TABLE crawler_settings ADD COLUMN IF NOT EXISTS disk_limit_value DOUBLE PRECISION NOT NULL DEFAULT 0;
 
 ALTER TABLE crawler_settings ADD COLUMN IF NOT EXISTS model_download_proxy_id BIGINT;
+ALTER TABLE crawler_settings ADD COLUMN IF NOT EXISTS model_download_node_group_id BIGINT;
+ALTER TABLE crawler_settings ADD COLUMN IF NOT EXISTS model_download_node VARCHAR(255);

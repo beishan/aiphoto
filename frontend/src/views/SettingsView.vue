@@ -352,7 +352,12 @@ const models = ref<ModelStatus[]>([])
 const modelLoading = ref(false)
 const modelViewMode = ref<'local' | 'online' | 'downloads'>('local')
 const modelDownloadProxyId = ref(0)
-const modelDownloadProxyOptions = ref<{ id: number; name: string }[]>([])
+const modelDownloadProxyOptions = ref<{ id: number; name: string; type: string }[]>([])
+const modelNodeGroups = ref<Awaited<ReturnType<typeof settingApi.getMihomoGroups>>['data']>([])
+const modelNodeGroupId = ref(0)
+const modelDownloadNode = ref('')
+const modelMihomo = computed(() => modelDownloadProxyOptions.value.some(option => option.id === modelDownloadProxyId.value && option.type === 'MIHOMO'))
+const modelNodeGroup = computed(() => modelNodeGroups.value.find(group => group.id === modelNodeGroupId.value))
 const modelDownloadProxyLoading = ref(false)
 const modelDownloadProxyReady = ref(false)
 const modelDownloadProxySaving = ref(false)
@@ -364,7 +369,11 @@ async function loadModelDownloadProxy() {
     const { data } = await settingApi.getModelDownloadProxy()
     modelDownloadProxyId.value = data.proxyId ?? 0
     modelDownloadProxyOptions.value = data.options
+    modelNodeGroupId.value = data.nodeGroupId ?? 0
+    modelDownloadNode.value = data.node ?? ''
     modelDownloadProxyReady.value = true
+    modelNodeGroups.value = []
+    if (modelMihomo.value) modelNodeGroups.value = (await settingApi.getMihomoGroups(modelDownloadProxyId.value)).data
   } catch {
     message.error('加载模型下载代理配置失败')
   } finally {
@@ -376,11 +385,11 @@ watch([activeSection, modelViewMode], ([section, mode]) => {
   if (isCurrentUserAdmin && section === 'models' && mode === 'online') void loadModelDownloadProxy()
 })
 
-async function saveModelDownloadProxy(proxyId: number) {
+async function saveModelDownloadProxy(proxyId: number, groupId = 0, node = '') {
   modelDownloadProxySaving.value = true
   try {
-    await settingApi.setModelDownloadProxy(proxyId || null)
-    modelDownloadProxyId.value = proxyId
+    await settingApi.setModelDownloadProxy(proxyId || null, groupId || null, node || null)
+    await loadModelDownloadProxy()
     message.success('模型下载代理已保存')
   } catch (error: any) {
     message.error(error.response?.data?.message || '保存模型下载代理失败')
@@ -1191,7 +1200,7 @@ const systemStorageFolders = computed(() => [
                 :loading="modelDownloadProxyLoading || modelDownloadProxySaving"
                 :disabled="!modelDownloadProxyReady || modelDownloadProxySaving"
                 style="width: 100%; max-width: 320px"
-                @change="saveModelDownloadProxy"
+                @change="(value: number) => saveModelDownloadProxy(value)"
               >
                 <el-option label="部署默认配置" :value="0" />
                 <el-option
@@ -1203,6 +1212,26 @@ const systemStorageFolders = computed(() => [
                 <el-option v-for="option in modelDownloadProxyOptions" :key="option.id" :label="option.name" :value="option.id" />
               </el-select>
               <el-button link type="primary" @click="activeSection = 'proxy'">系统代理配置</el-button>
+              <template v-if="modelMihomo">
+                <p class="info-label">选择模型下载专用节点组。自动模式在连接失败时按组内顺序切换。</p>
+                <el-space wrap>
+                  <el-select aria-label="模型下载节点组" :model-value="modelNodeGroupId"
+                    :disabled="modelDownloadProxyLoading || modelDownloadProxySaving" style="width: 220px"
+                    @change="(value: number) => saveModelDownloadProxy(modelDownloadProxyId, value)">
+                    <el-option label="沿用 Mihomo 当前规则" :value="0" />
+                    <el-option v-if="modelNodeGroupId && !modelNodeGroup" label="已选节点组不可用" :value="modelNodeGroupId" disabled />
+                    <el-option v-for="group in modelNodeGroups" :key="group.id" :label="group.name" :value="group.id" />
+                  </el-select>
+                  <el-select v-if="modelNodeGroup" aria-label="模型下载节点" :model-value="modelDownloadNode"
+                    :disabled="modelDownloadProxyLoading || modelDownloadProxySaving" style="width: 240px"
+                    @change="(value: string) => saveModelDownloadProxy(modelDownloadProxyId, modelNodeGroupId, value)">
+                    <el-option label="自动切换节点" value="" />
+                    <el-option v-if="modelDownloadNode && !modelNodeGroup.nodes.includes(modelDownloadNode)"
+                      label="已选节点不可用" :value="modelDownloadNode" disabled />
+                    <el-option v-for="node in modelNodeGroup.nodes" :key="node" :label="node" :value="node" />
+                  </el-select>
+                </el-space>
+              </template>
             </div>
             <div v-if="onlineCapability" class="model-catalog-link">
               <span>{{ onlineCapability.label }}可用的在线模型</span>
@@ -1279,6 +1308,7 @@ const systemStorageFolders = computed(() => [
                 <span>{{ formatSize(task.downloadedSize) }} / {{ formatSize(task.totalSize) }}</span>
                 <span v-if="task.status === 'DOWNLOADING'">{{ formatDownloadSpeed(task) }}</span>
                 <span v-if="task.status === 'DOWNLOADING'">剩余 {{ formatEta(task) }}</span>
+                <span v-if="task.activeNode">Mihomo 节点 {{ task.activeNode }}</span>
               </div>
               <div v-if="task.errorMessage" class="download-error-msg">{{ task.errorMessage }}</div>
               <div class="download-task-actions">

@@ -94,11 +94,11 @@ public class SettingController {
     @PutMapping("/models/download-proxy")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> setModelDownloadProxy(@RequestBody ModelDownloadProxyRequest request) {
-        modelDownloadProxyService.select(request.proxyId());
+        modelDownloadProxyService.select(request.proxyId(), request.nodeGroupId(), request.node());
         return ResponseEntity.noContent().build();
     }
 
-    public record ModelDownloadProxyRequest(Long proxyId) {}
+    public record ModelDownloadProxyRequest(Long proxyId, Long nodeGroupId, String node) {}
 
     @GetMapping("/models/online")
     public ResponseEntity<List<Map<String, Object>>> getOnlineModels() {

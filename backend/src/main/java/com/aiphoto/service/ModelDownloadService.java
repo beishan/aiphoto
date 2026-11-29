@@ -172,6 +172,7 @@ public class ModelDownloadService {
         private volatile int progress;
         private volatile DownloadStatus status;
         private volatile String errorMessage;
+        private volatile String activeNode;
         private LocalDateTime startTime;
         private LocalDateTime endTime;
         private transient volatile boolean cancelled;
@@ -355,13 +356,22 @@ public class ModelDownloadService {
         long offset = restart ? 0 : fileSize(target);
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofMinutes(30)).GET();
         if (offset > 0) request.header("Range", "bytes=" + offset + "-");
-        var response = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
+        HttpResponse<java.io.InputStream> response;
+        try {
+            response = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
+        } catch (IOException exception) {
+            throw new RetryableDownloadException(message(exception), exception);
+        }
         try (var input = response.body()) {
             if (offset > 0 && response.statusCode() == 416
                     && response.headers().firstValue("Content-Range").orElse("").equals("bytes */" + offset)) {
                 return offset;
             }
             if (response.statusCode() != 200 && response.statusCode() != 206) {
+                if (response.statusCode() == 403 || response.statusCode() == 408 || response.statusCode() == 429
+                        || response.statusCode() >= 500) {
+                    throw new RetryableDownloadException("HTTP " + response.statusCode(), null);
+                }
                 throw new IOException("HTTP " + response.statusCode());
             }
             long length = response.headers().firstValueAsLong("Content-Length").orElse(-1);
@@ -384,7 +394,7 @@ public class ModelDownloadService {
                     append ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING)) {
                 byte[] buffer = new byte[65536];
                 int read;
-                while ((read = input.read(buffer)) != -1) {
+                while ((read = readDownload(input, buffer)) != -1) {
                     if (task.isCancelled() || task.isPaused()) return 0;
                     output.write(buffer, 0, read);
                     task.setDownloadedSize(task.getDownloadedSize() + read);
@@ -394,7 +404,7 @@ public class ModelDownloadService {
             }
             long actual = Files.size(target);
             if (actual == 0 || (expected >= 0 && actual != expected)) {
-                throw new IOException("下载文件不完整，请重试");
+                throw new RetryableDownloadException("下载文件不完整，请重试", null);
             }
             return actual;
         }
@@ -431,13 +441,14 @@ public class ModelDownloadService {
                 }
                 boolean restart = task.isRestart();
                 task.setRestart(false);
-                long actual;
                 var files = modelCatalogService.getDownloadFiles(task.getModelId());
-                try (var selectedClient = proxyService.openSelectedClient()) {
-                    HttpClient client = selectedClient == null ? httpClient : selectedClient;
-                    actual = files.isEmpty() ? downloadFile(task, partial(task), task.getUrl(), client, 0, 0, restart)
+                if (restart && files.isEmpty()) Files.deleteIfExists(partial(task));
+                long actual = proxyService.download(httpClient, (client, node) -> {
+                    if (task.isCancelled() || task.isPaused()) return 0;
+                    task.setActiveNode(node);
+                    return files.isEmpty() ? downloadFile(task, partial(task), task.getUrl(), client, 0, 0, false)
                             : downloadBundle(task, client, files);
-                }
+                });
                 synchronized (task) {
                     if (actual == 0 || task.isCancelled() || task.isPaused()) return;
                     task.setTotalSize(actual);
@@ -471,5 +482,19 @@ public class ModelDownloadService {
 
     private String message(Exception exception) {
         return exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage();
+    }
+
+    private int readDownload(java.io.InputStream input, byte[] buffer) throws IOException {
+        try {
+            return input.read(buffer);
+        } catch (IOException exception) {
+            throw new RetryableDownloadException(message(exception), exception);
+        }
+    }
+
+    static class RetryableDownloadException extends IOException {
+        RetryableDownloadException(String message, Throwable cause) {
+            super(message, cause);
+        }
     }
 }
