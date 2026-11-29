@@ -110,10 +110,11 @@ function onPhotoClick(photo: Photo, index: number) {
   <div class="album-detail">
     <!-- Header -->
     <div class="detail-header">
-      <el-button class="back-btn" circle text aria-label="返回相册" @click="router.push('/albums')">
+      <el-button class="album-return-btn" aria-label="返回相册列表" @click="router.push('/albums')">
         <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
           <path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z" />
         </svg>
+        <span>返回相册</span>
       </el-button>
       <div class="header-info">
         <h2>{{ album?.name || '加载中...' }}</h2>
@@ -208,12 +209,14 @@ function onPhotoClick(photo: Photo, index: number) {
   padding: 12px 16px;
 }
 
-.back-btn {
+.album-return-btn {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+  gap: 4px;
   color: var(--accent);
-  padding: 4px;
+  padding: 8px 12px;
 }
 
 .header-info {
