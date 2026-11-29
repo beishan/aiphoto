@@ -157,6 +157,12 @@ public class PhotoService {
                 .orElseThrow(() -> new RuntimeException("Photo not found"));
         PhotoDTO dto = toDTO(photo);
         dto.setOcrText(photo.getOcrText());
+        dto.setCompletedAiIndexes(
+                (photo.getEmbedding() != null ? 1 : 0)
+                + (photo.isFacesIndexed() ? 1 : 0)
+                + (photo.isTagsIndexed() ? 1 : 0)
+                + (photo.isCaptionIndexed() ? 1 : 0)
+                + (photo.isOcrIndexed() ? 1 : 0));
         return dto;
     }
 

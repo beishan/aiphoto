@@ -8,6 +8,7 @@ export interface Photo {
   note: string | null
   aiCaption: string | null
   ocrText?: string | null
+  completedAiIndexes?: number | null
   width: number | null
   height: number | null
   fileSize: number | null

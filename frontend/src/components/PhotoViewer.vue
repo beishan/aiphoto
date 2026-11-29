@@ -6,6 +6,7 @@ import { clampPhotoOffset, photoWheelScale, zoomPhotoOffset } from '@/utils/phot
 import type { Photo, PhotoDetail, Album } from '@/types'
 import { usePhotoStore } from '@/stores/photoStore'
 import { photoApi } from '@/api/photoApi'
+import { taskApi } from '@/api/taskApi'
 import { albumApi } from '@/api/albumApi'
 import { ElMessage, ElMessageBox, useZIndex } from 'element-plus'
 
@@ -36,6 +37,9 @@ const showCreateAlbum = ref(false)
 
 const currentPhoto = computed(() => props.photos[currentIndex.value])
 const previewCaption = ref<string | null>(null)
+const completedAiIndexes = ref(0)
+const indexTasks = ref<Record<number, number>>({})
+const indexRefresh = ref(0)
 const photoDetails = ref<PhotoDetail | null>(null)
 const detailStatus = ref<'loading' | 'ready' | 'failed'>('loading')
 
@@ -54,24 +58,48 @@ watch([showInfo, () => props.show, () => currentPhoto.value?.id], async ([open, 
     if (active) detailStatus.value = 'failed'
   }
 })
-watch([() => props.show, () => currentPhoto.value?.id], async ([show, id], _previous, onCleanup) => {
+watch([() => props.show, () => currentPhoto.value?.id, indexRefresh], async ([show, id], _previous, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
   previewCaption.value = show ? currentPhoto.value?.aiCaption ?? null : null
+  completedAiIndexes.value = 0
   if (!show || !id) return
   try {
     const { data } = await photoApi.get(id)
     if (active) {
       previewCaption.value = data.aiCaption
+      completedAiIndexes.value = data.completedAiIndexes ?? 0
     }
   } catch { /* Keep the caption already present in the photo list. */ }
 }, { immediate: true })
+watch([() => props.show, () => currentPhoto.value?.id, () => indexTasks.value[currentPhoto.value?.id ?? 0]],
+  ([show, id, taskId], _previous, onCleanup) => {
+    if (!show || !id || !taskId) return
+    let active = true
+    let timer: ReturnType<typeof setTimeout>
+    onCleanup(() => { active = false; clearTimeout(timer) })
+    async function poll() {
+      try {
+        const { data } = await taskApi.get(taskId)
+        if (!active) return
+        if (['COMPLETED', 'FAILED', 'STOPPED'].includes(data.status)) {
+          delete indexTasks.value[id]
+          indexRefresh.value++
+          return
+        }
+      } catch { /* Retry while the photo is open. */ }
+      if (active) timer = setTimeout(poll, 2000)
+    }
+    timer = setTimeout(poll, 2000)
+  })
 const indexingPhoto = ref(false)
 async function indexCurrentPhoto() {
-  if (!currentPhoto.value || indexingPhoto.value) return
+  const id = currentPhoto.value?.id
+  if (!id || indexingPhoto.value) return
   indexingPhoto.value = true
   try {
-    const { data } = await photoApi.indexSelected([currentPhoto.value.id])
+    const { data } = await photoApi.indexSelected([id])
+    indexTasks.value[id] = data.taskId
     ElMessage.success(`已提交 AI 索引任务 #${data.taskId}，可在设置的任务与日志中查看`)
   } catch (error: any) {
     ElMessage.error(error?.response?.data?.message || '提交 AI 索引失败')
@@ -347,6 +375,9 @@ onUnmounted(() => {
               <span class="toolbar-label">{{ currentPhoto?.favorite ? '已收藏' : '收藏' }}</span>
             </el-button>
             <el-button class="ep-control toolbar-btn" :loading="indexingPhoto" @click="indexCurrentPhoto" title="补建 AI 索引" aria-label="补建 AI 索引">AI</el-button>
+            <el-tag v-if="completedAiIndexes > 0" type="success" effect="dark" size="small">
+              AI 索引完成 · {{ completedAiIndexes }} 项
+            </el-tag>
             <el-button class="ep-control toolbar-btn" @click="openAlbumPicker" title="添加到相册" aria-label="添加到相册">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="22" height="22">
                 <path d="M12 5v14M5 12h14" />
