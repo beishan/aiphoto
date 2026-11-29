@@ -821,16 +821,18 @@ const stageStatusLabels: Record<string, string> = {
 const taskPhoto = ref<Awaited<ReturnType<typeof photoApi.getDetail>>['data'] | null>(null)
 const taskPhotoError = ref(false)
 const resultPhotoId = computed(() => {
-  if (taskResult.value?.type !== 'INDEX' || !['COMPLETED', 'FAILED', 'STOPPED'].includes(taskResult.value.status)) return null
+  if (taskResult.value?.type !== 'INDEX') return null
+  const currentId = taskDetails.value.photoId
+  if (Number.isSafeInteger(currentId) && currentId > 0) return currentId as number
   try {
     const ids = JSON.parse(taskResult.value.photoIdsJson || '[]')
     return Array.isArray(ids) && ids.length === 1 && Number.isSafeInteger(ids[0]) ? ids[0] : null
   } catch { return null }
 })
-watch([resultPhotoId, taskResultVisible], async ([id, visible], _previous, onCleanup) => {
+watch([resultPhotoId, taskResultVisible, () => taskResult.value?.resultJson, () => taskResult.value?.status], async ([id, visible], _previous, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
-  taskPhoto.value = null
+  if (!visible || taskPhoto.value?.id !== id) taskPhoto.value = null
   taskPhotoError.value = false
   if (!id || !visible) return
   try {
@@ -1544,7 +1546,7 @@ const systemStorageFolders = computed(() => [
                   <p v-if="taskDetails.updatedAt" class="index-meta">更新于 {{ formatDate(taskDetails.updatedAt) }}</p>
                 </section>
                 <section v-if="taskPhoto" class="index-result-section">
-                  <h3>照片识别结果</h3>
+                  <h3>{{ canControlTask(taskResult) ? '当前照片已保存的识别结果' : '照片识别结果' }}</h3>
                   <p class="index-filename">{{ taskPhoto.originalFilename || '#' + taskPhoto.id }}</p>
                   <dl class="index-result-list">
                     <div><dt>分类标签</dt><dd>{{ taskPhoto.tags.filter(tag => tag.source === 'AI').map(tag => tag.confidence == null ? tag.name : tag.name + ' (' + Math.round(tag.confidence * 100) + '%)').join('、') || '无' }}</dd></div>
