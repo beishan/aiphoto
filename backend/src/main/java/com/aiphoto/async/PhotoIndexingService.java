@@ -93,13 +93,16 @@ public class PhotoIndexingService {
                     errors.put("photo", "照片不存在或已删除");
                 } else {
                     try {
+                        report(task, total, processed, succeeded, failed, id, photo.getOriginalFilename(), "读取文件", failures);
                         byte[] data = storageService.downloadBytes(photo.getFilePath());
                         String filename = photo.getOriginalFilename();
                         if (models.enabled("clip") && photo.getEmbedding() == null) {
+                            report(task, total, processed, succeeded, failed, id, filename, "生成语义向量", failures);
                             stage(errors, "clip", () -> resultService.saveEmbedding(id,
                                     aiServiceClient.embed(data, filename).getEmbedding()));
                         }
                         if (models.enabled("insightface") && !photo.isFacesIndexed()) {
+                            report(task, total, processed, succeeded, failed, id, filename, "检测和识别人脸", failures);
                             stage(errors, "insightface", () -> {
                                 Long settingsUser = photo.getAiOwnerId() == null ? requestingUserId : photo.getAiOwnerId();
                                 String value = settingsUser == null ? null : settingService.getSetting(
@@ -109,10 +112,12 @@ public class PhotoIndexingService {
                             });
                         }
                         if (models.enabled("yolo") && !photo.isTagsIndexed()) {
+                            report(task, total, processed, succeeded, failed, id, filename, "检测物体和生成标签", failures);
                             stage(errors, "yolo", () -> resultService.saveTags(id,
                                     aiServiceClient.classify(data, filename)));
                         }
                         if (models.enabled("blip") && !photo.isCaptionIndexed()) {
+                            report(task, total, processed, succeeded, failed, id, filename, "生成图片描述", failures);
                             stage(errors, "blip", () -> resultService.saveCaption(id,
                                     aiServiceClient.caption(data, filename).getCaption()));
                         }
@@ -148,6 +153,21 @@ public class PhotoIndexingService {
         }
     }
 
+    private void report(AiTask task, long total, long processed, long succeeded, long failed,
+            Long photoId, String filename, String stage, List<Map<String, Object>> failures) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("planned", total);
+        details.put("processed", processed);
+        details.put("succeeded", succeeded);
+        details.put("failed", failed);
+        details.put("photoId", photoId);
+        details.put("filename", filename == null ? "" : filename);
+        details.put("stage", stage);
+        details.put("updatedAt", LocalDateTime.now().toString());
+        details.put("failures", failures);
+        task.setResultJson(json(details));
+        aiTaskRepository.save(task);
+    }
     private void stage(Map<String, String> errors, String name, Runnable action) {
         try {
             action.run();

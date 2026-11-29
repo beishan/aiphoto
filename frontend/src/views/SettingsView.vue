@@ -748,6 +748,11 @@ const tasks = ref<AiTask[]>([])
 const taskFilter = ref<'all' | 'running' | 'completed' | 'failed'>('all')
 const taskResult = ref<AiTask | null>(null)
 const taskResultVisible = ref(false)
+let taskDetailTimer: ReturnType<typeof setTimeout> | undefined
+const taskDetails = computed(() => {
+  try { return JSON.parse(taskResult.value?.resultJson || '{}') }
+  catch { return {} }
+})
 const indexingSubmitting = ref(false)
 const indexingJob = ref<{ taskId: number; count: number } | null>(null)
 const indexingStatus = ref<AiTask | null>(null)
@@ -797,10 +802,31 @@ function openIndexingTasks() {
 
 onUnmounted(() => { indexingMounted = false; clearTimeout(indexingTimer) })
 
+async function refreshTaskResult() {
+  if (!taskResultVisible.value || !taskResult.value) return
+  const id = taskResult.value.id
+  try {
+    const { data } = await taskApi.get(id)
+    if (!taskResultVisible.value || taskResult.value?.id !== id) return
+    taskResult.value = data
+  } catch { /* Retry on the next refresh. */ }
+  if (taskResultVisible.value && taskResult.value?.id === id &&
+      ['RUNNING', 'PENDING'].includes(taskResult.value.status)) {
+    taskDetailTimer = setTimeout(refreshTaskResult, 2000)
+  }
+}
+
 function showTaskResult(task: AiTask) {
+  clearTimeout(taskDetailTimer)
   taskResult.value = task
   taskResultVisible.value = true
+  void refreshTaskResult()
 }
+function closeTaskResult() {
+  clearTimeout(taskDetailTimer)
+  taskResult.value = null
+}
+onUnmounted(() => clearTimeout(taskDetailTimer))
 
 async function loadTasks() {
   try {
@@ -1324,15 +1350,24 @@ const systemStorageFolders = computed(() => [
               </el-table-column>
               <el-table-column label="结果" width="100">
                 <template #default="{ row }">
-                  <el-button v-if="row.resultJson" link type="primary" @click="showTaskResult(row)">查看结果</el-button>
+                  <el-button v-if="row.resultJson || row.type === 'INDEX'" link type="primary" @click="showTaskResult(row)">查看详情</el-button>
                   <span v-else>—</span>
                 </template>
               </el-table-column>
             </el-table>
           </div>
-          <el-dialog v-model="taskResultVisible" append-to-body :title="taskResult ? '任务 #' + taskResult.id + ' 的结果' : '任务结果'"
-            width="min(640px, 92vw)" @closed="taskResult = null">
-            <pre class="task-log-result">{{ taskResult?.resultJson }}</pre>
+          <el-dialog v-model="taskResultVisible" append-to-body :title="taskResult ? '任务 #' + taskResult.id + ' 的详情' : '任务详情'"
+            width="min(640px, 92vw)" @closed="closeTaskResult">
+            <template v-if="taskResult?.type === 'INDEX'">
+              <p>状态：{{ getTaskStatusText(taskResult.status) }} · 进度：{{ taskResult.progress }}%</p>
+              <p v-if="taskDetails.planned != null">计划 {{ taskDetails.planned }} 张，已处理 {{ taskDetails.processed ?? taskDetails.total ?? 0 }} 张，成功 {{ taskDetails.succeeded ?? 0 }} 张，失败 {{ taskDetails.failed ?? 0 }} 张</p>
+              <p v-if="taskDetails.stage">当前：{{ taskDetails.stage }} · 照片 #{{ taskDetails.photoId }} {{ taskDetails.filename }}</p>
+              <p v-if="taskDetails.updatedAt">更新于 {{ formatDate(taskDetails.updatedAt) }}</p>
+              <p v-if="taskDetails.error">错误：{{ taskDetails.error }}</p>
+              <pre v-if="taskDetails.failures?.length" class="task-log-result">{{ JSON.stringify(taskDetails.failures, null, 2) }}</pre>
+              <p v-if="taskDetails.failuresTruncated">仅显示前 100 条失败记录。</p>
+            </template>
+            <pre v-else class="task-log-result">{{ taskResult?.resultJson }}</pre>
           </el-dialog>
         </div>
 
