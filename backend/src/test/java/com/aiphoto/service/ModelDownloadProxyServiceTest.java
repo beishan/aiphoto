@@ -8,7 +8,6 @@ import static org.mockito.Mockito.when;
 import com.aiphoto.entity.CrawlerNodeGroup;
 import com.aiphoto.entity.CrawlerProxy;
 import com.aiphoto.entity.CrawlerSetting;
-import com.aiphoto.repository.CrawlerExecutorRepository;
 import com.aiphoto.repository.CrawlerNodeGroupRepository;
 import com.aiphoto.repository.CrawlerProxyRepository;
 import com.aiphoto.repository.CrawlerSettingRepository;
@@ -46,7 +45,7 @@ class ModelDownloadProxyServiceTest {
         when(groups.findById(3L)).thenReturn(Optional.of(group));
 
         var service = new ModelDownloadProxyService(settings, proxies, mock(CrawlerSecretService.class),
-                groups, mock(CrawlerExecutorRepository.class), mock(MihomoApiClient.class), new ObjectMapper());
+                groups, mock(MihomoApiClient.class), new ObjectMapper());
         var attempted = new ArrayList<String>();
         var events = new ArrayList<ModelDownloadProxyService.NodeEvent>();
         ModelDownloadProxyService.Transfer transfer = (client, node) -> {

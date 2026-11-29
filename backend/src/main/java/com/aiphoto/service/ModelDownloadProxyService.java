@@ -3,7 +3,6 @@ package com.aiphoto.service;
 import com.aiphoto.entity.CrawlerNodeGroup;
 import com.aiphoto.entity.CrawlerProxy;
 import com.aiphoto.entity.CrawlerSetting;
-import com.aiphoto.repository.CrawlerExecutorRepository;
 import com.aiphoto.repository.CrawlerNodeGroupRepository;
 import com.aiphoto.repository.CrawlerProxyRepository;
 import com.aiphoto.repository.CrawlerSettingRepository;
@@ -27,7 +26,6 @@ public class ModelDownloadProxyService {
     private final CrawlerProxyRepository proxies;
     private final CrawlerSecretService secrets;
     private final CrawlerNodeGroupRepository groups;
-    private final CrawlerExecutorRepository executors;
     private final MihomoApiClient mihomo;
     private final ObjectMapper mapper;
     private final ReentrantLock mihomoDownload = new ReentrantLock(true);
@@ -126,10 +124,6 @@ public class ModelDownloadProxyService {
     private CrawlerNodeGroup requireGroup(CrawlerProxy proxy, Long id) {
         var group = groups.findById(id).filter(value -> Objects.equals(value.getProxyId(), proxy.getId()))
                 .orElseThrow(() -> new IllegalArgumentException("Mihomo 节点组不存在或不属于该代理"));
-        boolean shared = executors.findAllByOrderByIdAsc().stream().anyMatch(executor ->
-                "MIHOMO".equals(executor.getProxyMode()) && Objects.equals(proxy.getId(), executor.getProxyId())
-                        && Objects.equals(group.getControlGroup(), executor.getProxyGroup()));
-        if (shared) throw new IllegalArgumentException("请选择模型下载专用节点组，该 Selector 已被采集执行器引用");
         return group;
     }
 

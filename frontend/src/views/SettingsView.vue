@@ -1223,7 +1223,7 @@ const systemStorageFolders = computed(() => [
               </el-select>
               <el-button link type="primary" @click="activeSection = 'proxy'">系统代理配置</el-button>
               <template v-if="modelMihomo">
-                <p class="info-label">选择模型下载专用节点组后，可以自动切换或固定使用一个节点。</p>
+                <p class="info-label">选择节点组后，可以自动切换或固定使用一个节点。共享节点组的切换会影响使用同一 Selector 的采集任务。</p>
                 <el-space wrap>
                   <span>节点组</span>
                   <el-select aria-label="模型下载节点组" :model-value="modelNodeGroupId" placeholder="选择节点组"

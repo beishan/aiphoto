@@ -61,7 +61,7 @@ class ModelDownloadServiceTest {
             var settings = mock(CrawlerSettingRepository.class);
             var proxies = mock(CrawlerProxyRepository.class);
             var secrets = mock(CrawlerSecretService.class);
-            var proxyService = new ModelDownloadProxyService(settings, proxies, secrets, null, null, null, null);
+            var proxyService = new ModelDownloadProxyService(settings, proxies, secrets, null, null, null);
             var globalSetting = new CrawlerSetting();
             when(settings.findById(1L)).thenReturn(Optional.of(globalSetting));
             if ("system".equals(route)) {
