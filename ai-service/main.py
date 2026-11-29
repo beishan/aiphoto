@@ -1,6 +1,7 @@
 """aiphoto AI Service - FastAPI application for AI inference."""
 
 import logging
+import json
 import os
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -31,7 +32,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="aiphoto AI Service",
     description="AI inference service for Chinese-CLIP, InsightFace, YOLOv8, and BLIP-2",
-    version=os.getenv("APP_VERSION", "0.26.88"),
+    version=os.getenv("APP_VERSION", "0.26.89"),
     lifespan=lifespan,
 )
 
@@ -183,6 +184,30 @@ def recognize_text(file: UploadFile = File(...)):
 
 @app.post("/ai/caption-detailed", response_model=CaptionResponse)
 def caption_detailed(file: UploadFile = File(...), prompt: str | None = Form(default=None, max_length=2000)):
+    data = file.file.read()
+    return CaptionResponse(caption=infer("qwen_caption", lambda model: model.describe(data, file.filename or "", prompt)))
+
+
+@app.post("/ai/caption-chat", response_model=CaptionResponse)
+def caption_chat(file: UploadFile = File(...), messages: str = Form(..., max_length=12000)):
+    try:
+        history = json.loads(messages)
+        if not isinstance(history, list) or not 1 <= len(history) <= 12:
+            raise ValueError("对话记录数量无效")
+        if any(not isinstance(item, dict) or item.get("role") not in ("user", "assistant")
+               or not isinstance(item.get("content"), str) or not item["content"].strip()
+               or len(item["content"]) > 1000 for item in history):
+            raise ValueError("对话内容无效")
+        if history[-1]["role"] != "user":
+            raise ValueError("最后一条消息必须是用户问题")
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    transcript = "\n".join(
+        f"{'用户' if item['role'] == 'user' else '助手'}：{item['content']}"
+        for item in history
+    )
+    prompt = ("请结合这张照片和以下对话，用中文回答最后一个用户的问题。"
+              "只依据照片中可见的内容，不确定的细节请说明。\n" + transcript + "\n助手：")
     data = file.file.read()
     return CaptionResponse(caption=infer("qwen_caption", lambda model: model.describe(data, file.filename or "", prompt)))
 

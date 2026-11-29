@@ -3,6 +3,12 @@ import { normalizePage, type SpringPage } from './pageResponse'
 import type { Photo, PhotoDetail, PageResponse } from '@/types'
 
 export const photoApi = {
+  chat(id: number, messages: { role: 'user' | 'assistant'; content: string }[]) {
+    return http.post<{ reply: string }>(`/photos/${id}/ai-chat`, { messages }, { timeout: 300000 })
+  },
+  saveDetailedCaption(id: number, text: string) {
+    return http.put<void>(`/photos/${id}/detailed-caption`, { text })
+  },
   indexSelected(ids: number[], advancedCaption = false, detailedCaption = false) {
     return http.post<{ taskId: number; count: number }>('/photos/index-selected', { ids, advancedCaption, detailedCaption })
   },

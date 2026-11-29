@@ -1,0 +1,54 @@
+package com.aiphoto.service;
+
+import com.aiphoto.ai.AiServiceClient;
+import com.aiphoto.async.IndexResultService;
+import com.aiphoto.repository.PhotoRepository;
+import com.aiphoto.storage.LocalStorageService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+@RequiredArgsConstructor
+public class PhotoChatService {
+    private final PhotoRepository photos;
+    private final LocalStorageService storage;
+    private final AiServiceClient ai;
+    private final IndexResultService results;
+    private final ObjectMapper mapper;
+
+    public record Message(String role, String content) {}
+
+    public String chat(Long id, List<Message> messages) throws Exception {
+        if (messages == null || messages.isEmpty() || messages.size() > 12
+                || messages.stream().anyMatch(message -> message == null
+                        || message.role() == null || !List.of("user", "assistant").contains(message.role())
+                        || message.content() == null || message.content().isBlank() || message.content().length() > 1000)
+                || !"user".equals(messages.get(messages.size() - 1).role())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "对话内容无效");
+        }
+        var photo = photos.findById(id).filter(value -> value.getDeletedAt() == null)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "照片不存在"));
+        if (!ai.modelStatus().enabled("qwen_caption")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请先在模型管理启用 Qwen 详细描述模型");
+        }
+        var response = ai.captionChat(storage.downloadBytes(photo.getFilePath()),
+                photo.getOriginalFilename(), mapper.writeValueAsString(messages));
+        if (response == null || response.getCaption() == null || response.getCaption().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Qwen 未返回回复");
+        }
+        return response.getCaption();
+    }
+
+    public void saveCaption(Long id, String text) {
+        if (text == null || text.isBlank() || text.length() > 5000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "描述需要 1 至 5000 个字符");
+        }
+        photos.findById(id).filter(value -> value.getDeletedAt() == null)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "照片不存在"));
+        results.saveDetailedCaption(id, text.trim(), true);
+    }
+}

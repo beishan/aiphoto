@@ -35,6 +35,21 @@ public class PhotoController {
     private final AiTaskRepository aiTaskRepository;
     private final PhotoIndexingService photoIndexingService;
     private final TrashCleanupService trashCleanupService;
+    private final com.aiphoto.service.PhotoChatService photoChatService;
+
+    public record ChatRequest(List<com.aiphoto.service.PhotoChatService.Message> messages) {}
+    public record CaptionRequest(String text) {}
+
+    @PostMapping("/{id}/ai-chat")
+    public Map<String, String> chat(@PathVariable Long id, @RequestBody ChatRequest request) throws Exception {
+        return Map.of("reply", photoChatService.chat(id, request.messages()));
+    }
+
+    @PutMapping("/{id}/detailed-caption")
+    public ResponseEntity<Void> saveDetailedCaption(@PathVariable Long id, @RequestBody CaptionRequest request) {
+        photoChatService.saveCaption(id, request.text());
+        return ResponseEntity.noContent().build();
+    }
 
     @GetMapping
     public ResponseEntity<Page<PhotoDTO>> listPhotos(

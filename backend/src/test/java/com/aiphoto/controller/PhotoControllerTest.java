@@ -48,7 +48,8 @@ class PhotoControllerTest {
                 photoRepository,
                 aiTaskRepository,
                 photoIndexingService,
-                trashCleanupService);
+                trashCleanupService,
+                org.mockito.Mockito.mock(com.aiphoto.service.PhotoChatService.class));
     }
 
     @Test

@@ -41,6 +41,60 @@ const previewBaseCaption = ref<string | null>(null)
 const previewDetailedCaption = ref<string | null>(null)
 const showAiPicker = ref(false)
 const selectedAiStages = ref<string[]>([])
+const showAiChat = ref(false)
+const chatMessages = ref<{ role: 'user' | 'assistant'; content: string }[]>([])
+const chatInput = ref('')
+const chatBusy = ref(false)
+const chatSaving = ref(false)
+const chatPhotoId = ref<number | null>(null)
+
+function openAiChat() {
+  const id = currentPhoto.value?.id
+  if (!id) return
+  if (chatPhotoId.value !== id) {
+    chatPhotoId.value = id
+    chatMessages.value = previewDetailedCaption.value
+      ? [{ role: 'assistant', content: previewDetailedCaption.value.slice(0, 400) }] : []
+    chatInput.value = ''
+  }
+  showAiChat.value = true
+}
+
+async function sendAiChat() {
+  const id = chatPhotoId.value
+  const content = chatInput.value.trim()
+  if (!id || !content || chatBusy.value) return
+  const history = [...chatMessages.value.slice(-4).map(item => ({ ...item, content: item.content.slice(0, 400) })), { role: 'user' as const, content }]
+  chatMessages.value = history
+  chatInput.value = ''
+  chatBusy.value = true
+  try {
+    const { data } = await photoApi.chat(id, history)
+    if (chatPhotoId.value === id) chatMessages.value = [...history, { role: 'assistant', content: data.reply }]
+  } catch (error: any) {
+    if (chatPhotoId.value === id) {
+      chatMessages.value = history.slice(0, -1)
+      chatInput.value = content
+      ElMessage.error(error.response?.data?.message || 'Qwen 回复失败，请查看 AI 服务状态')
+    }
+  } finally { chatBusy.value = false }
+}
+
+async function saveChatCaption(content: string) {
+  const id = chatPhotoId.value
+  if (!id || chatSaving.value) return
+  chatSaving.value = true
+  try {
+    await photoApi.saveDetailedCaption(id, content)
+    if (currentPhoto.value?.id === id) {
+      previewDetailedCaption.value = content
+      indexRefresh.value++
+    }
+    ElMessage.success('已保存为照片详细描述')
+  } catch (error: any) {
+    ElMessage.error(error.response?.data?.message || '保存详细描述失败')
+  } finally { chatSaving.value = false }
+}
 const aiStageOptions = [
   { value: 'clip', label: '语义向量' },
   { value: 'clip_large', label: '增强语义向量' },
@@ -394,6 +448,7 @@ onUnmounted(() => {
               <span class="toolbar-label">{{ currentPhoto?.favorite ? '已收藏' : '收藏' }}</span>
             </el-button>
             <el-button class="ep-control toolbar-btn" :loading="indexingPhoto" @click="showAiPicker = true" title="选择 AI 检测项目" aria-label="选择 AI 检测项目">AI</el-button>
+            <el-button class="ep-control toolbar-btn" @click="openAiChat" title="与 Qwen 讨论照片">AI 对话</el-button>
             <el-tag v-if="completedAiIndexes > 0" type="success" effect="dark" size="small">
               AI 索引完成 · {{ completedAiIndexes }} 项
             </el-tag>
@@ -506,6 +561,24 @@ onUnmounted(() => {
           </Transition>
         </div>
 
+        <el-dialog append-to-body v-model="showAiChat" title="与 Qwen 讨论照片" width="min(600px, 94vw)" class="mv-dialog">
+          <p class="chat-intro">结合照片和最近 4 条消息追问。对话保存在当前预览中，切换照片后重新开始。</p>
+          <div class="chat-history" aria-live="polite">
+            <p v-if="!chatMessages.length" class="chat-empty">可以询问照片里的衣着、姿势或场景细节。</p>
+            <article v-for="(item, index) in chatMessages" :key="index" class="chat-message" :class="item.role">
+              <strong>{{ item.role === 'user' ? '你' : 'Qwen' }}</strong>
+              <p>{{ item.content }}</p>
+              <el-button v-if="item.role === 'assistant'" link type="primary" :loading="chatSaving" @click="saveChatCaption(item.content)">保存为详细描述</el-button>
+            </article>
+            <p v-if="chatBusy" class="chat-empty" role="status">Qwen 正在思考，请稍候…</p>
+          </div>
+          <el-input v-model="chatInput" type="textarea" :rows="3" maxlength="400" show-word-limit
+            placeholder="输入你想了解或调整的内容" :disabled="chatBusy" aria-label="对照片提问" />
+          <template #footer>
+            <el-button :disabled="chatBusy" @click="chatMessages = []; chatInput = ''">清空对话</el-button>
+            <el-button type="primary" :disabled="!chatInput.trim()" :loading="chatBusy" @click="sendAiChat">发送</el-button>
+          </template>
+        </el-dialog>
         <el-dialog append-to-body v-model="showAiPicker" title="选择 AI 检测项目" width="min(480px, 92vw)" class="mv-dialog">
           <p>选择要处理的项目。详细描述会重新生成，其他已有结果会保留。</p>
           <el-checkbox-group v-model="selectedAiStages" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 16px">
@@ -783,6 +856,14 @@ onUnmounted(() => {
 @media (prefers-reduced-motion: reduce) {
   .info-slide-enter-active, .info-slide-leave-active { transition: none; }
 }
+
+.chat-intro { color: var(--text-secondary); font-size: 13px; margin: 0 0 12px; }
+.chat-history { max-height: 42vh; overflow-y: auto; display: grid; gap: 10px; margin-bottom: 14px; }
+.chat-message { padding: 10px 12px; border-radius: 12px; background: var(--bg-tertiary); color: var(--text-primary); }
+.chat-message.user { background: var(--accent-soft); }
+.chat-message strong { font-size: 12px; color: var(--text-secondary); }
+.chat-message p { margin: 5px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.chat-empty { color: var(--text-secondary); font-size: 13px; }
 
 .caption-bar {
   max-width: min(720px, 80vw);
