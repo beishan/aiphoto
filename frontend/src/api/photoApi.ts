@@ -28,11 +28,11 @@ export const photoApi = {
   deleteCaptionSample(photoId: number, sampleId: number) {
     return http.delete(`/photos/${photoId}/caption-samples/${sampleId}`)
   },
-  chat(id: number, messages: { role: 'user' | 'assistant'; content: string }[]) {
-    return http.post<{ reply: string }>(`/photos/${id}/ai-chat`, { messages }, { timeout: 300000 })
+  chat(id: number, messages: { role: 'user' | 'assistant'; content: string }[], model: string) {
+    return http.post<{ reply: string }>(`/photos/${id}/ai-chat`, { messages, model }, { timeout: 300000 })
   },
-  saveDetailedCaption(id: number, text: string) {
-    return http.put<void>(`/photos/${id}/detailed-caption`, { text })
+  saveDetailedCaption(id: number, text: string, model?: string) {
+    return http.put<void>(`/photos/${id}/detailed-caption`, { text, model })
   },
   indexSelected(ids: number[], advancedCaption = false, detailedModels: string[] = []) {
     return http.post<{ taskId: number; count: number }>('/photos/index-selected', { ids, advancedCaption, detailedModels })

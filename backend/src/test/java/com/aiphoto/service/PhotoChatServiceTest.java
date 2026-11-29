@@ -166,6 +166,37 @@ class PhotoChatServiceTest {
     }
 
     @Test
+    void routesSelectedModelAndSavesItsOwnCaption() throws Exception {
+        var photos = mock(PhotoRepository.class);
+        var storage = mock(LocalStorageService.class);
+        var ai = mock(AiServiceClient.class);
+        var results = mock(IndexResultService.class);
+        var photo = new Photo();
+        photo.setFilePath("photo.jpg");
+        photo.setOriginalFilename("photo.jpg");
+        var state = new AiServiceClient.ModelState();
+        state.setName("gemma_caption");
+        state.setEnabled(true);
+        var overview = new AiServiceClient.ModelOverview();
+        overview.setModels(List.of(state));
+        var answer = new AiServiceClient.CaptionResponse();
+        answer.setCaption("人物穿着白色上衣");
+        byte[] bytes = {1};
+        when(photos.findById(1L)).thenReturn(Optional.of(photo));
+        when(storage.downloadBytes("photo.jpg")).thenReturn(bytes);
+        when(ai.modelStatus()).thenReturn(overview);
+        when(ai.captionChat(eq(bytes), eq("photo.jpg"), any(), eq("gemma_caption"))).thenReturn(answer);
+        var service = new PhotoChatService(photos, storage, ai, results, new ObjectMapper());
+        var messages = List.of(new PhotoChatService.Message("user", "衣服是什么颜色？"));
+
+        assertEquals(answer.getCaption(), service.chat(1L, messages, "gemma_caption"));
+        verify(ai).captionChat(bytes, "photo.jpg", new ObjectMapper().writeValueAsString(messages), "gemma_caption");
+        org.mockito.Mockito.verifyNoInteractions(results);
+        service.saveCaption(1L, answer.getCaption(), "gemma_caption");
+        verify(results).saveGemmaCaption(1L, answer.getCaption());
+    }
+
+    @Test
     void passesPhotoAndConversationAndSavesOnlyWhenRequested() throws Exception {
         var photos = mock(PhotoRepository.class);
         var storage = mock(LocalStorageService.class);

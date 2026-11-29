@@ -37,8 +37,8 @@ public class PhotoController {
     private final TrashCleanupService trashCleanupService;
     private final com.aiphoto.service.PhotoChatService photoChatService;
 
-    public record ChatRequest(List<com.aiphoto.service.PhotoChatService.Message> messages) {}
-    public record CaptionRequest(String text) {}
+    public record ChatRequest(List<com.aiphoto.service.PhotoChatService.Message> messages, String model) {}
+    public record CaptionRequest(String text, String model) {}
     public record CaptionTestRequest(String model, String prompt) {}
 
     @PostMapping("/{id}/caption-test")
@@ -48,12 +48,12 @@ public class PhotoController {
 
     @PostMapping("/{id}/ai-chat")
     public Map<String, String> chat(@PathVariable Long id, @RequestBody ChatRequest request) throws Exception {
-        return Map.of("reply", photoChatService.chat(id, request.messages()));
+        return Map.of("reply", photoChatService.chat(id, request.messages(), request.model()));
     }
 
     @PutMapping("/{id}/detailed-caption")
     public ResponseEntity<Void> saveDetailedCaption(@PathVariable Long id, @RequestBody CaptionRequest request) {
-        photoChatService.saveCaption(id, request.text());
+        photoChatService.saveCaption(id, request.text(), request.model());
         return ResponseEntity.noContent().build();
     }
 

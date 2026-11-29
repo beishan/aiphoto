@@ -32,7 +32,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="aiphoto AI Service",
     description="AI inference service for Chinese-CLIP, InsightFace, YOLOv8, and BLIP-2",
-    version=os.getenv("APP_VERSION", "0.26.100"),
+    version=os.getenv("APP_VERSION", "0.26.101"),
     lifespan=lifespan,
 )
 
@@ -191,7 +191,8 @@ def caption_detailed(file: UploadFile = File(...), prompt: str | None = Form(def
 
 
 @app.post("/ai/caption-chat", response_model=CaptionResponse)
-def caption_chat(file: UploadFile = File(...), messages: str = Form(..., max_length=12000)):
+def caption_chat(file: UploadFile = File(...), messages: str = Form(..., max_length=12000),
+                 model: Literal["qwen_caption", "qwen_abliterated", "gemma_caption"] = Form(default="qwen_caption")):
     try:
         history = json.loads(messages)
         if not isinstance(history, list) or not 1 <= len(history) <= 12:
@@ -211,7 +212,7 @@ def caption_chat(file: UploadFile = File(...), messages: str = Form(..., max_len
     prompt = ("请结合这张照片和以下对话，用中文回答最后一个用户的问题。"
               "只依据照片中可见的内容，不确定的细节请说明。\n" + transcript + "\n助手：")
     data = file.file.read()
-    return CaptionResponse(caption=infer("qwen_caption", lambda model: model.describe(data, file.filename or "", prompt)))
+    return CaptionResponse(caption=infer(model, lambda instance: instance.describe(data, file.filename or "", prompt)))
 
 
 @app.post("/ai/caption-base", response_model=CaptionResponse)

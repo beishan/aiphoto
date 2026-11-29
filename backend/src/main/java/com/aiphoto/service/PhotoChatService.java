@@ -83,6 +83,11 @@ public class PhotoChatService {
     }
 
     public String chat(Long id, List<Message> messages) throws Exception {
+        return chat(id, messages, null);
+    }
+
+    public String chat(Long id, List<Message> messages, String requestedModel) throws Exception {
+        String model = captionModel(requestedModel);
         if (messages == null || messages.isEmpty() || messages.size() > 12
                 || messages.stream().anyMatch(message -> message == null
                         || message.role() == null || !List.of("user", "assistant").contains(message.role())
@@ -92,23 +97,43 @@ public class PhotoChatService {
         }
         var photo = photos.findById(id).filter(value -> value.getDeletedAt() == null)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "照片不存在"));
-        if (!ai.modelStatus().enabled("qwen_caption")) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请先在模型管理启用 Qwen 详细描述模型");
+        if (!ai.modelStatus().enabled(model)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请先在模型管理启用所选视觉模型");
         }
-        var response = ai.captionChat(storage.downloadBytes(photo.getFilePath()),
-                photo.getOriginalFilename(), mapper.writeValueAsString(messages));
+        byte[] image = storage.downloadBytes(photo.getFilePath());
+        String history = mapper.writeValueAsString(messages);
+        var response = "qwen_caption".equals(model) ? ai.captionChat(image, photo.getOriginalFilename(), history)
+                : ai.captionChat(image, photo.getOriginalFilename(), history, model);
         if (response == null || response.getCaption() == null || response.getCaption().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Qwen 未返回回复");
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "所选模型未返回回复");
         }
         return response.getCaption();
     }
 
     public void saveCaption(Long id, String text) {
+        saveCaption(id, text, null);
+    }
+
+    public void saveCaption(Long id, String text, String requestedModel) {
+        String model = captionModel(requestedModel);
         if (text == null || text.isBlank() || text.length() > 5000) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "描述需要 1 至 5000 个字符");
         }
         photos.findById(id).filter(value -> value.getDeletedAt() == null)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "照片不存在"));
-        results.saveDetailedCaption(id, text.trim(), true);
+        switch (model) {
+            case "qwen_caption" -> results.saveDetailedCaption(id, text.trim(), true);
+            case "qwen_abliterated" -> results.saveCommunityCaption(id, text.trim());
+            case "gemma_caption" -> results.saveGemmaCaption(id, text.trim());
+            default -> throw new IllegalStateException("不支持的视觉模型");
+        }
+    }
+
+    private String captionModel(String model) {
+        if (model == null || model.isBlank()) return "qwen_caption";
+        if (!List.of("qwen_caption", "qwen_abliterated", "gemma_caption").contains(model)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "该模型不支持照片对话");
+        }
+        return model;
     }
 }

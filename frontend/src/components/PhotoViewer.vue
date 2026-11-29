@@ -8,6 +8,7 @@ import { usePhotoStore } from '@/stores/photoStore'
 import { photoApi, type CaptionSample, type CaptionSampleInput } from '@/api/photoApi'
 import { taskApi } from '@/api/taskApi'
 import { albumApi } from '@/api/albumApi'
+import { settingApi, type ModelStatus } from '@/api/settingApi'
 import { ElMessage, ElMessageBox, useZIndex } from 'element-plus'
 
 const props = defineProps<{
@@ -44,11 +45,30 @@ const previewGemmaCaption = ref<string | null>(null)
 const showAiPicker = ref(false)
 const selectedAiStages = ref<string[]>([])
 const showAiChat = ref(false)
-const chatMessages = ref<{ role: 'user' | 'assistant'; content: string }[]>([])
+type ChatModel = 'qwen_caption' | 'qwen_abliterated' | 'gemma_caption'
+type ChatMessage = { role: 'user' | 'assistant'; content: string }
+const chatModel = ref<ChatModel>('qwen_caption')
+const chatModels = ref<ModelStatus[]>([])
+const chatModelsLoading = ref(false)
+const chatModelLabels: Record<ChatModel, string> = {
+  qwen_caption: 'Qwen 原版', qwen_abliterated: 'Qwen 社区版', gemma_caption: 'Gemma 3 社区版',
+}
+const chatSessions = ref<Partial<Record<ChatModel, ChatMessage[]>>>({})
+const chatMessages = computed<ChatMessage[]>({
+  get: () => chatSessions.value[chatModel.value] || [],
+  set: value => { chatSessions.value[chatModel.value] = value },
+})
 const chatInput = ref('')
 const chatBusy = ref(false)
 const chatSaving = ref(false)
 const chatPhotoId = ref<number | null>(null)
+watch([() => props.show, () => currentPhoto.value?.id], ([visible, id]) => {
+  if (showAiChat.value && (!visible || id !== chatPhotoId.value)) {
+    showAiChat.value = false
+    chatPhotoId.value = null
+    chatSessions.value = {}
+  }
+})
 const sampleDialog = ref(false)
 const samplePhotoId = ref<number | null>(null)
 const samples = ref<CaptionSample[]>([])
@@ -57,12 +77,12 @@ const sampleSaving = ref(false)
 const sampleLoading = ref(false)
 const sampleForm = ref<CaptionSampleInput>({ instruction: '', originalAnswer: '', correctedAnswer: '', modelName: 'Qwen2.5-VL', status: 'DRAFT' })
 
-async function openSampleEditor(answer: string, instruction = '') {
+async function openSampleEditor(answer: string, instruction = '', modelName = 'Qwen2.5-VL') {
   const id = currentPhoto.value?.id
   if (!id) return
   samplePhotoId.value = id
   sampleId.value = null
-  sampleForm.value = { instruction, originalAnswer: answer, correctedAnswer: answer, modelName: 'Qwen2.5-VL', status: 'DRAFT' }
+  sampleForm.value = { instruction, originalAnswer: answer, correctedAnswer: answer, modelName, status: 'DRAFT' }
   sampleDialog.value = true
   sampleLoading.value = true
   samples.value = []
@@ -111,34 +131,59 @@ async function deleteSample(sample: CaptionSample) {
   } catch { ElMessage.error('删除训练样本失败') }
 }
 
-function openAiChat() {
+async function openAiChat() {
   const id = currentPhoto.value?.id
   if (!id) return
   if (chatPhotoId.value !== id) {
     chatPhotoId.value = id
-    chatMessages.value = previewDetailedCaption.value
-      ? [{ role: 'assistant', content: previewDetailedCaption.value.slice(0, 400) }] : []
+    chatSessions.value = {}
     chatInput.value = ''
   }
   showAiChat.value = true
+  chatModelsLoading.value = true
+  try {
+    const { data } = await settingApi.getModels()
+    if (!showAiChat.value || chatPhotoId.value !== id) return
+    chatModels.value = data.models.filter(model => Object.prototype.hasOwnProperty.call(chatModelLabels, model.name) && model.enabled)
+    if (!chatModels.value.some(model => model.name === chatModel.value) && chatModels.value.length) {
+      chatModel.value = chatModels.value[0].name as ChatModel
+    }
+    initializeChatSession()
+  } catch {
+    chatModels.value = []
+    ElMessage.error('读取模型状态失败，请检查 AI 服务')
+  } finally { chatModelsLoading.value = false }
+}
+
+function initializeChatSession() {
+  if (chatSessions.value[chatModel.value]) return
+  const captions: Record<ChatModel, string | null> = {
+    qwen_caption: previewDetailedCaption.value,
+    qwen_abliterated: previewCommunityCaption.value,
+    gemma_caption: previewGemmaCaption.value,
+  }
+  const caption = captions[chatModel.value]
+  chatMessages.value = caption ? [{ role: 'assistant', content: caption.slice(0, 400) }] : []
 }
 
 async function sendAiChat() {
   const id = chatPhotoId.value
   const content = chatInput.value.trim()
   if (!id || !content || chatBusy.value) return
+  const model = chatModel.value
+  const existing = [...chatMessages.value]
   const history = [...chatMessages.value.slice(-4).map(item => ({ ...item, content: item.content.slice(0, 400) })), { role: 'user' as const, content }]
-  chatMessages.value = history
+  chatMessages.value = [...existing, { role: 'user', content }]
   chatInput.value = ''
   chatBusy.value = true
   try {
-    const { data } = await photoApi.chat(id, history)
-    if (chatPhotoId.value === id) chatMessages.value = [...history, { role: 'assistant', content: data.reply }]
+    const { data } = await photoApi.chat(id, history, model)
+    if (chatPhotoId.value === id) chatSessions.value[model] = [...existing, { role: 'user', content }, { role: 'assistant', content: data.reply }]
   } catch (error: any) {
     if (chatPhotoId.value === id) {
-      chatMessages.value = history.slice(0, -1)
+      chatSessions.value[model] = existing
       chatInput.value = content
-      ElMessage.error(error.response?.data?.message || 'Qwen 回复失败，请查看 AI 服务状态')
+      ElMessage.error(error.response?.data?.message || '模型回复失败，请查看 AI 服务状态')
     }
   } finally { chatBusy.value = false }
 }
@@ -146,11 +191,14 @@ async function sendAiChat() {
 async function saveChatCaption(content: string) {
   const id = chatPhotoId.value
   if (!id || chatSaving.value) return
+  const model = chatModel.value
   chatSaving.value = true
   try {
-    await photoApi.saveDetailedCaption(id, content)
+    await photoApi.saveDetailedCaption(id, content, model)
     if (currentPhoto.value?.id === id) {
-      previewDetailedCaption.value = content
+      if (model === 'qwen_caption') previewDetailedCaption.value = content
+      else if (model === 'qwen_abliterated') previewCommunityCaption.value = content
+      else previewGemmaCaption.value = content
       indexRefresh.value++
     }
     ElMessage.success('已保存为照片详细描述')
@@ -517,7 +565,7 @@ onUnmounted(() => {
               <span class="toolbar-label">{{ currentPhoto?.favorite ? '已收藏' : '收藏' }}</span>
             </el-button>
             <el-button class="ep-control toolbar-btn" :loading="indexingPhoto" @click="showAiPicker = true" title="选择 AI 检测项目" aria-label="选择 AI 检测项目">AI</el-button>
-            <el-button class="ep-control toolbar-btn" @click="openAiChat" title="与 Qwen 讨论照片">AI 对话</el-button>
+            <el-button class="ep-control toolbar-btn" @click="openAiChat" title="与模型讨论照片">AI 对话</el-button>
             <el-button class="ep-control toolbar-btn" @click="openSampleEditor(previewDetailedCaption || '')">训练样本</el-button>
             <el-tag v-if="completedAiIndexes > 0" type="success" effect="dark" size="small">
               AI 索引完成 · {{ completedAiIndexes }} 项
@@ -635,23 +683,27 @@ onUnmounted(() => {
           </Transition>
         </div>
 
-        <el-dialog append-to-body v-model="showAiChat" title="与 Qwen 讨论照片" width="min(600px, 94vw)" class="mv-dialog">
-          <p class="chat-intro">结合照片和最近 4 条消息追问。对话保存在当前预览中，切换照片后重新开始。</p>
+        <el-dialog append-to-body v-model="showAiChat" title="与模型讨论照片" width="min(600px, 94vw)" class="mv-dialog">
+          <el-select v-model="chatModel" :loading="chatModelsLoading" :disabled="chatBusy || chatSaving || !chatModels.length" aria-label="对话模型" placeholder="请选择模型" @change="initializeChatSession">
+            <el-option v-for="model in chatModels" :key="model.name" :label="chatModelLabels[model.name as ChatModel]" :value="model.name" />
+          </el-select>
+          <p class="chat-intro">每个模型保留独立对话，回答时参考照片和最近 4 条消息。切换照片后重新开始。</p>
+          <p v-if="!chatModelsLoading && !chatModels.length" class="chat-empty">请先在模型管理中启用 Qwen 或 Gemma 视觉模型。</p>
           <div class="chat-history" aria-live="polite">
             <p v-if="!chatMessages.length" class="chat-empty">可以询问照片里的衣着、姿势或场景细节。</p>
             <article v-for="(item, index) in chatMessages" :key="index" class="chat-message" :class="item.role">
-              <strong>{{ item.role === 'user' ? '你' : 'Qwen' }}</strong>
+              <strong>{{ item.role === 'user' ? '你' : chatModelLabels[chatModel] }}</strong>
               <p>{{ item.content }}</p>
               <el-button v-if="item.role === 'assistant'" link type="primary" :loading="chatSaving" @click="saveChatCaption(item.content)">保存为详细描述</el-button>
-              <el-button v-if="item.role === 'assistant'" link type="primary" @click="openSampleEditor(item.content, chatMessages[index - 1]?.role === 'user' ? chatMessages[index - 1].content : '')">保存为训练样本</el-button>
+              <el-button v-if="item.role === 'assistant'" link type="primary" @click="openSampleEditor(item.content, chatMessages[index - 1]?.role === 'user' ? chatMessages[index - 1].content : '', chatModelLabels[chatModel])">保存为训练样本</el-button>
             </article>
-            <p v-if="chatBusy" class="chat-empty" role="status">Qwen 正在思考，请稍候…</p>
+            <p v-if="chatBusy" class="chat-empty" role="status">{{ chatModelLabels[chatModel] }} 正在思考，请稍候…</p>
           </div>
           <el-input v-model="chatInput" type="textarea" :rows="3" maxlength="400" show-word-limit
             placeholder="输入你想了解或调整的内容" :disabled="chatBusy" aria-label="对照片提问" />
           <template #footer>
             <el-button :disabled="chatBusy" @click="chatMessages = []; chatInput = ''">清空对话</el-button>
-            <el-button type="primary" :disabled="!chatInput.trim()" :loading="chatBusy" @click="sendAiChat">发送</el-button>
+            <el-button type="primary" :disabled="!chatInput.trim() || !chatModels.length || chatModelsLoading" :loading="chatBusy" @click="sendAiChat">发送</el-button>
           </template>
         </el-dialog>
         <el-dialog append-to-body v-model="sampleDialog" title="照片描述训练样本" width="min(640px, 94vw)" class="mv-dialog">

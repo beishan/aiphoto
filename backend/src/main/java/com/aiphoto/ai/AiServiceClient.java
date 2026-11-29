@@ -115,6 +115,10 @@ public class AiServiceClient {
         return postImage("/ai/caption-chat", data, filename, CaptionResponse.class, messages, "messages");
     }
 
+    public CaptionResponse captionChat(byte[] data, String filename, String messages, String model) {
+        return postImage("/ai/caption-chat", data, filename, CaptionResponse.class, messages, "messages", model);
+    }
+
     public CaptionResponse baseCaption(byte[] imageData, String filename) {
         return postImage("/ai/caption-base", imageData, filename, CaptionResponse.class);
     }
