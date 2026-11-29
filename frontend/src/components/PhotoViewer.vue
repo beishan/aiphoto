@@ -3,14 +3,11 @@ import { hideImages } from '@/composables/imageVisibility'
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
 import { clampPhotoOffset, photoWheelScale, zoomPhotoOffset } from '@/utils/photoTransform'
-import { useRouter } from 'vue-router'
-import type { Photo, Album } from '@/types'
+import type { Photo, PhotoDetail, Album } from '@/types'
 import { usePhotoStore } from '@/stores/photoStore'
 import { photoApi } from '@/api/photoApi'
 import { albumApi } from '@/api/albumApi'
 import { ElMessage, ElMessageBox, useZIndex } from 'element-plus'
-
-const router = useRouter()
 
 const props = defineProps<{
   show: boolean
@@ -39,18 +36,33 @@ const showCreateAlbum = ref(false)
 
 const currentPhoto = computed(() => props.photos[currentIndex.value])
 const previewCaption = ref<string | null>(null)
-const previewOcr = ref<string | null>(null)
+const photoDetails = ref<PhotoDetail | null>(null)
+const detailStatus = ref<'loading' | 'ready' | 'failed'>('loading')
+
+watch([showInfo, () => props.show, () => currentPhoto.value?.id], async ([open, visible, id], _old, onCleanup) => {
+  let active = true
+  onCleanup(() => { active = false })
+  photoDetails.value = null
+  detailStatus.value = 'loading'
+  if (!open || !visible || !id) return
+  try {
+    const { data } = await photoApi.getDetail(id)
+    if (!active) return
+    photoDetails.value = data
+    detailStatus.value = 'ready'
+  } catch {
+    if (active) detailStatus.value = 'failed'
+  }
+})
 watch([() => props.show, () => currentPhoto.value?.id], async ([show, id], _previous, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
   previewCaption.value = show ? currentPhoto.value?.aiCaption ?? null : null
-  previewOcr.value = null
   if (!show || !id) return
   try {
     const { data } = await photoApi.get(id)
     if (active) {
       previewCaption.value = data.aiCaption
-      previewOcr.value = data.ocrText ?? null
     }
   } catch { /* Keep the caption already present in the photo list. */ }
 }, { immediate: true })
@@ -151,6 +163,7 @@ watch(() => props.show, (val, wasVisible) => {
 }, { immediate: true })
 
 function close() {
+  showInfo.value = false
   emit('update:show', false)
 }
 
@@ -289,15 +302,12 @@ function handleKeydown(e: KeyboardEvent) {
     else void likePhoto()
     return
   }
-  if (e.key === 'Escape') close()
+  if (e.key === 'Escape') {
+    if (showInfo.value) showInfo.value = false
+    else close()
+  }
   if (e.key === 'ArrowLeft') prev()
   if (e.key === 'ArrowRight') next()
-}
-
-function goToDetail() {
-  if (!currentPhoto.value) return
-  close()
-  router.push(`/photos/${currentPhoto.value.id}`)
 }
 
 onMounted(() => {
@@ -355,12 +365,6 @@ onUnmounted(() => {
               </svg>
               <span class="toolbar-label">信息</span>
             </el-button>
-            <el-button class="ep-control toolbar-btn" @click="goToDetail" title="查看详情" aria-label="查看详情">
-              <svg viewBox="0 0 24 24" fill="currentColor" width="22" height="22">
-                <path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm-1 7V3.5L18.5 9H13zM6 20V4h5v7h7v9H6z"/>
-              </svg>
-              <span class="toolbar-label">详情</span>
-            </el-button>
             <el-button class="ep-control toolbar-btn" @click="close" title="关闭预览（Esc）" aria-label="关闭预览">
               <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
                 <path d="M18.3 5.71a1 1 0 00-1.42 0L12 10.59 7.12 5.71a1 1 0 00-1.42 1.42L10.59 12l-4.89 4.88a1 1 0 101.42 1.42L12 13.41l4.88 4.89a1 1 0 001.42-1.42L13.41 12l4.89-4.88a1 1 0 000-1.41z" />
@@ -370,69 +374,82 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- Image area -->
-        <div ref="imageArea" class="viewer-image-area" @wheel="zoomImage">
-          <el-button class="ep-control nav-btn prev-btn" @click="prev" :disabled="currentIndex <= 0">
-            <svg viewBox="0 0 24 24" fill="currentColor" width="28" height="28">
-              <path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z" />
-            </svg>
-          </el-button>
+        <div class="viewer-body">
+          <div class="viewer-media">
+            <!-- Image area -->
+            <div ref="imageArea" class="viewer-image-area" @wheel="zoomImage">
+              <el-button class="ep-control nav-btn prev-btn" @click="prev" :disabled="currentIndex <= 0">
+                <svg viewBox="0 0 24 24" fill="currentColor" width="28" height="28">
+                  <path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z" />
+                </svg>
+              </el-button>
 
-          <div class="viewer-image-wrapper">
-            <video
-              v-if="isVideo && currentPhoto && (!hideImages || currentPhoto.originalUrl)"
-              :src="currentPhoto.originalUrl || (hideImages ? '' : currentPhoto.thumbnailUrl || '')"
-              class="viewer-video"
-              controls
-              autoplay
-              playsinline
-              preload="auto"
-            />
-            <span v-else-if="currentPhoto && hideImages" class="image-placeholder">图片已隐藏</span>
-            <img v-else-if="currentPhoto" ref="imageElement" :key="currentPhoto.id" :style="imageTransform" :draggable="false" @dragstart.prevent @load="clampImagePosition" @pointerdown="startImageDrag" @pointermove="moveImage" @pointerup="stopImageDrag" @pointercancel="stopImageDrag" @lostpointercapture="stopImageDrag" :src="currentPhoto.originalUrl || currentPhoto.thumbnailUrl || '/placeholder.png'" class="viewer-img" />
+              <div class="viewer-image-wrapper">
+                <video
+                  v-if="isVideo && currentPhoto && (!hideImages || currentPhoto.originalUrl)"
+                  :src="currentPhoto.originalUrl || (hideImages ? '' : currentPhoto.thumbnailUrl || '')"
+                  class="viewer-video"
+                  controls
+                  autoplay
+                  playsinline
+                  preload="auto"
+                />
+                <span v-else-if="currentPhoto && hideImages" class="image-placeholder">图片已隐藏</span>
+                <img v-else-if="currentPhoto" ref="imageElement" :key="currentPhoto.id" :style="imageTransform" :draggable="false" @dragstart.prevent @load="clampImagePosition" @pointerdown="startImageDrag" @pointermove="moveImage" @pointerup="stopImageDrag" @pointercancel="stopImageDrag" @lostpointercapture="stopImageDrag" :src="currentPhoto.originalUrl || currentPhoto.thumbnailUrl || '/placeholder.png'" class="viewer-img" />
+              </div>
+
+              <el-button class="ep-control nav-btn next-btn" @click="next" :disabled="currentIndex >= photos.length - 1">
+                <svg viewBox="0 0 24 24" fill="currentColor" width="28" height="28">
+                  <path d="M8.59 16.59L10 18l6-6-6-6-1.41 1.41L13.17 12z" />
+                </svg>
+              </el-button>
+            </div>
+
+            <div v-if="!isVideo && currentPhoto" class="zoom-status">
+              <span>{{ Math.round(imageScale * 100) }}% · 滚轮缩放<span v-if="imageScale > 1"> · 左键拖动</span></span>
+              <button v-if="imageScale > 1" type="button" @click="resetImageTransform">重置</button>
+            </div>
+            <div v-if="previewCaption" class="caption-bar" aria-label="AI 图片描述">
+              <span>AI 描述</span>
+              <p>{{ previewCaption }}</p>
+            </div>
+
           </div>
-
-          <el-button class="ep-control nav-btn next-btn" @click="next" :disabled="currentIndex >= photos.length - 1">
-            <svg viewBox="0 0 24 24" fill="currentColor" width="28" height="28">
-              <path d="M8.59 16.59L10 18l6-6-6-6-1.41 1.41L13.17 12z" />
-            </svg>
-          </el-button>
+          <Transition name="info-slide">
+            <aside v-if="showInfo && currentPhoto" class="info-panel" aria-label="照片信息">
+              <header class="info-heading">
+                <h2>照片信息</h2>
+                <p>{{ currentPhoto.originalFilename || '照片 #' + currentPhoto.id }}</p>
+              </header>
+              <section class="info-section">
+                <h3>拍摄与文件</h3>
+                <dl>
+                  <div class="info-row" v-if="currentPhoto.exifDate"><dt>拍摄时间</dt><dd>{{ new Date(currentPhoto.exifDate).toLocaleString('zh-CN') }}</dd></div>
+                  <div class="info-row" v-if="currentPhoto.width && currentPhoto.height"><dt>尺寸</dt><dd>{{ currentPhoto.width }} × {{ currentPhoto.height }}</dd></div>
+                  <div class="info-row" v-if="currentPhoto.fileSize != null"><dt>文件大小</dt><dd>{{ (currentPhoto.fileSize / 1024).toLocaleString('zh-CN', { maximumFractionDigits: 1 }) }} KB</dd></div>
+                  <div class="info-row" v-if="currentPhoto.gpsLat != null && currentPhoto.gpsLng != null"><dt>坐标</dt><dd>{{ currentPhoto.gpsLat.toFixed(4) }}, {{ currentPhoto.gpsLng.toFixed(4) }}</dd></div>
+                  <div class="info-row" v-if="photoDetails?.sourceFolderName"><dt>来源目录</dt><dd>{{ photoDetails.sourceFolderName }}</dd></div>
+                </dl>
+              </section>
+              <section class="info-section">
+                <h3>AI 识别</h3>
+                <dl>
+                  <div v-if="photoDetails?.aiCaption || previewCaption" class="info-text"><dt>图片描述</dt><dd>{{ photoDetails?.aiCaption || previewCaption }}</dd></div>
+                  <div v-if="photoDetails?.ocrText || currentPhoto.ocrText" class="info-text"><dt>识别文字</dt><dd>{{ photoDetails?.ocrText || currentPhoto.ocrText }}</dd></div>
+                  <div v-if="photoDetails?.tags.length" class="info-text"><dt>标签</dt><dd>{{ photoDetails.tags.map(tag => tag.name).filter(Boolean).join('、') }}</dd></div>
+                  <div v-if="photoDetails?.people.length" class="info-text"><dt>人物</dt><dd>{{ photoDetails.people.map(person => person.name || '未命名人物 #' + person.id).join('、') }}</dd></div>
+                </dl>
+                <p v-if="detailStatus === 'loading'" role="status">正在读取照片详情…</p>
+                <p v-else-if="detailStatus === 'failed'" role="status">无法读取完整照片详情。</p>
+                <p v-else-if="!photoDetails?.aiCaption && !previewCaption && !photoDetails?.ocrText && !currentPhoto.ocrText && !photoDetails?.tags.length && !photoDetails?.people.length">暂无识别信息。</p>
+              </section>
+              <section v-if="currentPhoto.note" class="info-section">
+                <h3>备注</h3>
+                <p class="info-note">{{ currentPhoto.note }}</p>
+              </section>
+            </aside>
+          </Transition>
         </div>
-
-        <div v-if="!isVideo && currentPhoto" class="zoom-status">
-          <span>{{ Math.round(imageScale * 100) }}% · 滚轮缩放<span v-if="imageScale > 1"> · 左键拖动</span></span>
-          <button v-if="imageScale > 1" type="button" @click="resetImageTransform">重置</button>
-        </div>
-        <div v-if="previewCaption" class="caption-bar" aria-label="AI 图片描述">
-          <span>AI 描述</span>
-          <p>{{ previewCaption }}</p>
-        </div>
-
-        <!-- Info panel -->
-        <Transition name="slide-up">
-          <div v-if="showInfo && currentPhoto" class="info-panel glass">
-            <div class="info-row" v-if="currentPhoto.exifDate">
-              <span class="info-label">拍摄时间</span>
-              <span class="info-value">{{ new Date(currentPhoto.exifDate).toLocaleString('zh-CN') }}</span>
-            </div>
-            <div class="info-row" v-if="currentPhoto.gpsLat">
-              <span class="info-label">位置</span>
-              <span class="info-value">{{ currentPhoto.gpsLat.toFixed(4) }}, {{ currentPhoto.gpsLng?.toFixed(4) }}</span>
-            </div>
-            <div class="info-row" v-if="currentPhoto.width">
-              <span class="info-label">尺寸</span>
-              <span class="info-value">{{ currentPhoto.width }} x {{ currentPhoto.height }}</span>
-            </div>
-            <div class="info-row" v-if="previewOcr">
-              <span class="info-label">识别文字</span>
-              <span class="info-value" style="white-space: pre-wrap; overflow-wrap: anywhere">{{ previewOcr }}</span>
-            </div>
-            <div class="info-row" v-if="currentPhoto.note">
-              <span class="info-label">备注</span>
-              <span class="info-value">{{ currentPhoto.note }}</span>
-            </div>
-          </div>
-        </Transition>
 
         <el-dialog append-to-body v-model="showAlbumPicker" title="添加到相册" width="460px" class="mv-dialog album-picker-dialog">
               <!-- Create new album -->
@@ -611,7 +628,7 @@ onUnmounted(() => {
 .viewer-img {
   touch-action: none;
   transform-origin: center;
-  max-width: 90vw;
+  max-width: 100%;
   max-height: 80vh;
   object-fit: contain;
   user-select: none;
@@ -619,7 +636,7 @@ onUnmounted(() => {
 }
 
 .viewer-video {
-  max-width: 90vw;
+  max-width: 100%;
   max-height: 80vh;
   object-fit: contain;
   outline: none;
@@ -656,41 +673,50 @@ onUnmounted(() => {
 .prev-btn { left: 16px; }
 .next-btn { right: 16px; }
 
-.info-panel {
-  position: absolute;
-  bottom: 80px;
-  left: 16px;
-  right: 16px;
-  max-width: 480px;
-  margin: 0 auto;
-  border-radius: var(--radius-lg);
-  padding: 16px;
-  border: 0.5px solid var(--glass-border);
-}
-
-.info-row {
+.viewer-body {
+  position: relative;
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  padding: 6px 0;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
-
-.info-row:not(:last-child) {
-  border-bottom: 0.5px solid var(--glass-border);
+.viewer-media {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
-
-.info-label {
-  font-size: 13px;
-  color: var(--text-secondary);
-  flex-shrink: 0;
-  margin-right: 16px;
+.info-panel {
+  flex: 0 0 min(360px, 36vw);
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 22px;
+  background: #181a1f;
+  color: #f0f2f5;
+  border-left: 1px solid #393d45;
 }
+.info-heading h2 { margin: 0; font-size: 20px; }
+.info-heading p { color: #b9c0cb; overflow-wrap: anywhere; }
+.info-section { padding: 16px 0; border-top: 1px solid #393d45; }
+.info-section h3 { margin: 0 0 12px; font-size: 14px; }
+.info-section dl { margin: 0; font-size: 13px; }
+.info-section dt { color: #b9c0cb; }
+.info-section dd { margin: 0; overflow-wrap: anywhere; }
+.info-section p { margin: 8px 0 0; font-size: 13px; }
+.info-row { display: grid; grid-template-columns: 66px 1fr; gap: 8px; padding: 5px 0; }
+.info-text + .info-text { margin-top: 12px; }
+.info-text dd { margin-top: 4px; white-space: pre-wrap; }
+.info-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.info-slide-enter-active, .info-slide-leave-active { transition: opacity .18s ease, transform .18s ease; }
+.info-slide-enter-from, .info-slide-leave-to { opacity: 0; transform: translateX(24px); }
 
-.info-value {
-  font-size: 13px;
-  color: var(--text-primary);
-  text-align: right;
-  word-break: break-all;
+@media (max-width: 768px) {
+  .info-panel { position: absolute; z-index: 2; inset: 0 0 0 auto; width: min(360px, 86vw); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .info-slide-enter-active, .info-slide-leave-active { transition: none; }
 }
 
 .caption-bar {
@@ -707,10 +733,8 @@ onUnmounted(() => {
 .caption-bar span { color: #bbb; font-size: 12px; }
 .caption-bar p { margin: 4px 0 0; overflow-wrap: anywhere; }
 .zoom-status {
-  position: absolute;
-  bottom: 16px;
-  left: 50%;
-  transform: translateX(-50%);
+  align-self: center;
+  margin: 0 0 12px;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -746,12 +770,12 @@ onUnmounted(() => {
   }
 
   .viewer-img {
-    max-width: 100vw;
+    max-width: 100%;
     max-height: 75vh;
   }
 
   .viewer-video {
-    max-width: 100vw;
+    max-width: 100%;
     max-height: 75vh;
   }
 }
