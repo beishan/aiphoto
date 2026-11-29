@@ -105,6 +105,17 @@ public class PhotoIndexingService {
 
     public record IndexPlan(long maxId, long total, boolean clipLarge, boolean clip, boolean faces, boolean tags, boolean caption, boolean ocr, boolean translation, boolean baseCaption, boolean detailed) {}
 
+    public void validateSelectedStages(List<String> stages) {
+        var allowed = java.util.Set.of("clip", "clip_large", "insightface", "yolo", "ocr", "blip_base", "blip", "qwen_caption");
+        if (stages.isEmpty() || stages.stream().anyMatch(stage -> stage == null || !allowed.contains(stage))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择有效的 AI 检测项目");
+        }
+        var models = aiServiceClient.modelStatus();
+        if (stages.stream().anyMatch(stage -> !models.enabled(stage))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "所选项目的模型尚未启用，请先在模型管理中启用");
+        }
+    }
+
     public IndexPlan planPendingPhotos(boolean advancedCaption, boolean detailed) {
         var models = aiServiceClient.modelStatus();
         if (detailed && !models.enabled("qwen_caption")) {
@@ -123,7 +134,7 @@ public class PhotoIndexingService {
 
     @Async
     public void indexPendingPhotos(Long taskId, IndexPlan plan, Long userId) {
-        runIndex(taskId, null, userId, plan, plan.caption(), plan.detailed());
+        runIndex(taskId, null, userId, plan, plan.caption(), plan.detailed(), null);
     }
 
     @Async
@@ -133,20 +144,25 @@ public class PhotoIndexingService {
 
     @Async
     public void indexPhotos(Long taskId, List<Long> photoIds, Long requestingUserId) {
-        runIndex(taskId, photoIds, requestingUserId, null, false, false);
+        runIndex(taskId, photoIds, requestingUserId, null, false, false, null);
     }
 
     @Async
     public void indexPhotos(Long taskId, List<Long> photoIds, Long userId, boolean advancedCaption) {
-        runIndex(taskId, photoIds, userId, null, advancedCaption, false);
+        runIndex(taskId, photoIds, userId, null, advancedCaption, false, null);
     }
 
     @Async
     public void indexPhotos(Long taskId, List<Long> photoIds, Long userId, boolean advancedCaption, boolean detailed) {
-        runIndex(taskId, photoIds, userId, null, advancedCaption, detailed);
+        runIndex(taskId, photoIds, userId, null, advancedCaption, detailed, null);
     }
 
-    private void runIndex(Long taskId, List<Long> photoIds, Long requestingUserId, IndexPlan plan, boolean advancedCaption, boolean detailed) {
+    @Async
+    public void indexSelectedStages(Long taskId, List<Long> photoIds, Long userId, List<String> selected) {
+        runIndex(taskId, photoIds, userId, null, selected.contains("blip"), selected.contains("qwen_caption"), selected);
+    }
+
+    private void runIndex(Long taskId, List<Long> photoIds, Long requestingUserId, IndexPlan plan, boolean advancedCaption, boolean detailed, List<String> selected) {
         AiTask task = aiTaskRepository.findById(taskId).orElse(null);
         if (task == null) return;
         List<Map<String, Object>> failures = new ArrayList<>();
@@ -196,6 +212,12 @@ public class PhotoIndexingService {
                     if (models.enabled("translation")) {
                         stages.put("translation", stageStatus(true, photo.getAiCaptionZh() != null));
                     }
+                    if (selected != null) {
+                        stages.replaceAll((key, status) -> key.equals("storage") || selected.contains(key) ? status : "skipped");
+                        if (selected.contains("qwen_caption")) {
+                            stages.put("qwen_caption", stageStatus(models.enabled("qwen_caption"), false));
+                        }
+                    }
                     try {
                         boolean needsImage = List.of("clip", "clip_large", "insightface", "yolo", "ocr", "blip_base", "blip", "qwen_caption").stream()
                                 .anyMatch(key -> "pending".equals(stages.get(key)));
@@ -211,12 +233,12 @@ public class PhotoIndexingService {
                             stage(errors, stages, "clip_large", () -> resultService.saveLargeEmbedding(id,
                                     aiServiceClient.embedLarge(data, filename).getEmbedding()));
                         }
-                        if (models.enabled("clip") && photo.getEmbedding() == null) {
+                        if ("pending".equals(stages.get("clip"))) {
                             report(task, total, processed, succeeded, failed, id, filename, "生成语义向量", "clip", stages, failures);
                             stage(errors, stages, "clip", () -> resultService.saveEmbedding(id,
                                     aiServiceClient.embed(data, filename).getEmbedding()));
                         }
-                        if (models.enabled("insightface") && !photo.isFacesIndexed()) {
+                        if ("pending".equals(stages.get("insightface"))) {
                             report(task, total, processed, succeeded, failed, id, filename, "检测和识别人脸", "insightface", stages, failures);
                             stage(errors, stages, "insightface", () -> {
                                 Long settingsUser = photo.getAiOwnerId() == null ? requestingUserId : photo.getAiOwnerId();
@@ -226,12 +248,12 @@ public class PhotoIndexingService {
                                 resultService.saveFaces(id, aiServiceClient.detectFaces(data, filename), distance);
                             });
                         }
-                        if (models.enabled("yolo") && !photo.isTagsIndexed()) {
+                        if ("pending".equals(stages.get("yolo"))) {
                             report(task, total, processed, succeeded, failed, id, filename, "检测物体和生成标签", "yolo", stages, failures);
                             stage(errors, stages, "yolo", () -> resultService.saveTags(id,
                                     aiServiceClient.classify(data, filename)));
                         }
-                        if (models.enabled("ocr") && !photo.isOcrIndexed()) {
+                        if ("pending".equals(stages.get("ocr"))) {
                             report(task, total, processed, succeeded, failed, id, filename, "OCR 文字识别", "ocr", stages, failures);
                             stage(errors, stages, "ocr", () -> resultService.saveOcr(id,
                                     aiServiceClient.recognizeText(data, filename).text()));
@@ -248,12 +270,15 @@ public class PhotoIndexingService {
                         }
                         if ("pending".equals(stages.get("qwen_caption"))) {
                             report(task, total, processed, succeeded, failed, id, filename, "生成详细描述", "qwen_caption", stages, failures);
-                            stage(errors, stages, "qwen_caption", () -> resultService.saveDetailedCaption(id,
-                                    aiServiceClient.detailedCaption(data, filename,
-                                            requestingUserId == null ? null : settingService.getSetting(
-                                                    requestingUserId, "ai_detailed_caption_prompt")).getCaption()));
+                            stage(errors, stages, "qwen_caption", () -> {
+                                String caption = aiServiceClient.detailedCaption(data, filename,
+                                        requestingUserId == null ? null : settingService.getSetting(
+                                                requestingUserId, "ai_detailed_caption_prompt")).getCaption();
+                                if (selected == null) resultService.saveDetailedCaption(id, caption);
+                                else resultService.saveDetailedCaption(id, caption, true);
+                            });
                         }
-                        if (models.enabled("translation") && photo.getBaseCaptionZh() == null) {
+                        if (selected == null && models.enabled("translation") && photo.getBaseCaptionZh() == null) {
                             Photo saved = "completed".equals(stages.get("blip_base"))
                                     ? photoRepository.findById(id).orElse(photo) : photo;
                             String caption = saved.getBaseCaption();
@@ -263,7 +288,7 @@ public class PhotoIndexingService {
                                         id, caption, aiServiceClient.translateCaption(caption)));
                             }
                         }
-                        if (models.enabled("translation") && photo.getAiCaptionZh() == null) {
+                        if (selected == null && models.enabled("translation") && photo.getAiCaptionZh() == null) {
                             Photo saved = "completed".equals(stages.get("blip"))
                                     ? photoRepository.findById(id).orElse(photo) : photo;
                             String caption = saved.getAiCaption();

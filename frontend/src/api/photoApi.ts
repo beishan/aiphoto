@@ -6,6 +6,9 @@ export const photoApi = {
   indexSelected(ids: number[], advancedCaption = false, detailedCaption = false) {
     return http.post<{ taskId: number; count: number }>('/photos/index-selected', { ids, advancedCaption, detailedCaption })
   },
+  indexStages(id: number, stages: string[]) {
+    return http.post<{ taskId: number; count: number }>('/photos/index-selected', { ids: [id], stages })
+  },
   indexMissing(advancedCaption = false, detailedCaption = false) {
     return http.post<{ taskId: number; count: number }>('/photos/index-all', undefined, { params: { advancedCaption, detailedCaption } })
   },

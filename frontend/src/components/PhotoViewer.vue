@@ -39,8 +39,18 @@ const currentPhoto = computed(() => props.photos[currentIndex.value])
 const previewCaption = ref<string | null>(null)
 const previewBaseCaption = ref<string | null>(null)
 const previewDetailedCaption = ref<string | null>(null)
-const advancedCaption = ref(false)
-const detailedCaption = ref(false)
+const showAiPicker = ref(false)
+const selectedAiStages = ref<string[]>([])
+const aiStageOptions = [
+  { value: 'clip', label: '语义向量' },
+  { value: 'clip_large', label: '增强语义向量' },
+  { value: 'insightface', label: '人脸与人物' },
+  { value: 'yolo', label: '物体与分类' },
+  { value: 'ocr', label: 'OCR 文字' },
+  { value: 'blip_base', label: '基础描述' },
+  { value: 'blip', label: '高级描述' },
+  { value: 'qwen_caption', label: '详细描述' },
+]
 const completedAiIndexes = ref(0)
 const indexTasks = ref<Record<number, number>>({})
 const indexRefresh = ref(0)
@@ -103,10 +113,11 @@ watch([() => props.show, () => currentPhoto.value?.id, () => indexTasks.value[cu
 const indexingPhoto = ref(false)
 async function indexCurrentPhoto() {
   const id = currentPhoto.value?.id
-  if (!id || indexingPhoto.value) return
+  if (!id || indexingPhoto.value || !selectedAiStages.value.length) return
   indexingPhoto.value = true
   try {
-    const { data } = await photoApi.indexSelected([id], advancedCaption.value, detailedCaption.value)
+    const { data } = await photoApi.indexStages(id, selectedAiStages.value)
+    showAiPicker.value = false
     indexTasks.value[id] = data.taskId
     ElMessage.success(`已提交 AI 索引任务 #${data.taskId}，可在设置的任务与日志中查看`)
   } catch (error: any) {
@@ -382,9 +393,7 @@ onUnmounted(() => {
               </svg>
               <span class="toolbar-label">{{ currentPhoto?.favorite ? '已收藏' : '收藏' }}</span>
             </el-button>
-            <el-checkbox v-model="advancedCaption" class="advanced-caption-toggle" :disabled="indexingPhoto" title="额外运行 BLIP-2">高级描述</el-checkbox>
-            <el-checkbox v-model="detailedCaption" class="advanced-caption-toggle" :disabled="indexingPhoto" title="使用本地 Qwen2.5-VL">详细描述</el-checkbox>
-            <el-button class="ep-control toolbar-btn" :loading="indexingPhoto" @click="indexCurrentPhoto" title="补建 AI 索引" aria-label="补建 AI 索引">AI</el-button>
+            <el-button class="ep-control toolbar-btn" :loading="indexingPhoto" @click="showAiPicker = true" title="选择 AI 检测项目" aria-label="选择 AI 检测项目">AI</el-button>
             <el-tag v-if="completedAiIndexes > 0" type="success" effect="dark" size="small">
               AI 索引完成 · {{ completedAiIndexes }} 项
             </el-tag>
@@ -497,6 +506,16 @@ onUnmounted(() => {
           </Transition>
         </div>
 
+        <el-dialog append-to-body v-model="showAiPicker" title="选择 AI 检测项目" width="min(480px, 92vw)" class="mv-dialog">
+          <p>选择要处理的项目。详细描述会重新生成，其他已有结果会保留。</p>
+          <el-checkbox-group v-model="selectedAiStages" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 16px">
+            <el-checkbox v-for="item in aiStageOptions" :key="item.value" :value="item.value">{{ item.label }}</el-checkbox>
+          </el-checkbox-group>
+          <template #footer>
+            <el-button @click="showAiPicker = false">取消</el-button>
+            <el-button type="primary" :disabled="!selectedAiStages.length" :loading="indexingPhoto" @click="indexCurrentPhoto">开始检测</el-button>
+          </template>
+        </el-dialog>
         <el-dialog append-to-body v-model="showAlbumPicker" title="添加到相册" width="460px" class="mv-dialog album-picker-dialog">
               <!-- Create new album -->
               <div v-if="showCreateAlbum" class="create-album-row">

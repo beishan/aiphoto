@@ -17,6 +17,41 @@ import org.junit.jupiter.api.Test;
 
 class PhotoIndexingServiceTest {
     @Test
+    void selectingDetailedCaptionOnlyReplacesThatResult() throws Exception {
+        var client = mock(AiServiceClient.class);
+        var photos = mock(PhotoRepository.class);
+        var tasks = mock(AiTaskRepository.class);
+        var storage = mock(LocalStorageService.class);
+        var writer = mock(IndexResultService.class);
+        var service = new PhotoIndexingService(client, photos, tasks,
+                mock(ProgressWebSocketHandler.class), storage, mock(SettingService.class), writer, new ObjectMapper());
+        var task = new AiTask();
+        task.setId(30L);
+        task.setType(AiTask.TaskType.INDEX);
+        var photo = new Photo();
+        photo.setFilePath("photo.jpg");
+        photo.setOriginalFilename("photo.jpg");
+        photo.setDetailedCaption("旧描述");
+        var models = new AiServiceClient.ModelOverview();
+        models.setModels(List.of(state("qwen_caption"), state("clip"), state("ocr")));
+        var caption = new AiServiceClient.CaptionResponse();
+        caption.setCaption("新描述");
+        byte[] image = {1};
+        when(tasks.findById(30L)).thenReturn(Optional.of(task));
+        when(photos.findById(1L)).thenReturn(Optional.of(photo));
+        when(storage.downloadBytes("photo.jpg")).thenReturn(image);
+        when(client.modelStatus()).thenReturn(models);
+        when(client.detailedCaption(image, "photo.jpg", null)).thenReturn(caption);
+
+        service.indexSelectedStages(30L, List.of(1L), 1L, List.of("qwen_caption"));
+
+        verify(writer).saveDetailedCaption(1L, "新描述", true);
+        verify(client, never()).embed(any(), any());
+        verify(client, never()).recognizeText(any(), any());
+        assertThat(task.getStatus()).isEqualTo(AiTask.TaskStatus.COMPLETED);
+    }
+
+    @Test
     void advancedCaptionIsOptInAndDoesNotReplaceTheBaseCaption() throws Exception {
         var client = mock(AiServiceClient.class);
         var photos = mock(PhotoRepository.class);

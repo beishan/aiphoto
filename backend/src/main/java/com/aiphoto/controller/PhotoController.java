@@ -302,6 +302,7 @@ public class PhotoController {
                     org.springframework.http.HttpStatus.BAD_REQUEST, "请选择 1 至 1000 张照片");
         }
         List<Long> ids = request.ids().stream().distinct().toList();
+        if (request.stages() != null) photoIndexingService.validateSelectedStages(request.stages());
         if (photoRepository.findAllById(ids).size() != ids.size()) {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.BAD_REQUEST, "部分照片不存在或已删除");
@@ -311,9 +312,13 @@ public class PhotoController {
         task.setType(AiTask.TaskType.INDEX);
         task.setPhotoIdsJson(ids.toString());
         task = aiTaskRepository.save(task);
-        photoIndexingService.indexPhotos(task.getId(), ids, userId, request.advancedCaption(), request.detailedCaption());
+        if (request.stages() == null) {
+            photoIndexingService.indexPhotos(task.getId(), ids, userId, request.advancedCaption(), request.detailedCaption());
+        } else {
+            photoIndexingService.indexSelectedStages(task.getId(), ids, userId, request.stages().stream().distinct().toList());
+        }
         return ResponseEntity.ok(Map.of("taskId", task.getId(), "count", ids.size()));
     }
 
-    public record IndexSelectedRequest(List<Long> ids, boolean advancedCaption, boolean detailedCaption) {}
+    public record IndexSelectedRequest(List<Long> ids, boolean advancedCaption, boolean detailedCaption, List<String> stages) {}
 }
