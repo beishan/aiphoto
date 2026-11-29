@@ -1,5 +1,6 @@
 import http from './http'
 import type { Album, Photo } from '@/types'
+import { normalizePage, type SpringPage } from './pageResponse'
 
 export const albumApi = {
   list() {
@@ -12,6 +13,10 @@ export const albumApi = {
 
   getPhotos(id: number) {
     return http.get<Photo[]>(`/albums/${id}/photos`)
+  },
+  getPhotoPage(id: number, page = 0, size = 24) {
+    return http.get<SpringPage<Photo>>(`/albums/${id}/photos/page`, { params: { page, size } })
+      .then(response => ({ ...response, data: normalizePage(response.data) }))
   },
 
   create(data: Partial<Album>) {

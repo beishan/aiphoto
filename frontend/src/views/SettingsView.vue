@@ -19,6 +19,7 @@ import CrawlerSettingsPanel from '@/components/CrawlerSettingsPanel.vue'
 import SystemMihomoNodesPanel from '@/components/SystemMihomoNodesPanel.vue'
 import StorageMigrationPanel from '@/components/StorageMigrationPanel.vue'
 import PhotoViewer from '@/components/PhotoViewer.vue'
+import CaptionPromptTest from '@/components/CaptionPromptTest.vue'
 import { hideImages } from '@/composables/imageVisibility'
 import type { Photo } from '@/types'
 
@@ -81,6 +82,23 @@ const defaultDetailedPrompt = '用中文详细描述这张照片。先交代场�
 const detailedPrompt = ref(defaultDetailedPrompt)
 const communityPrompt = ref(defaultDetailedPrompt)
 const savingDetailedPrompt = ref(false)
+const promptTestVisible = ref(false)
+const promptTestModel = ref<'qwen_caption' | 'qwen_abliterated'>('qwen_caption')
+
+function openPromptTest(model: 'qwen_caption' | 'qwen_abliterated') {
+  promptTestModel.value = model
+  promptTestVisible.value = true
+}
+
+async function selectTestPrompt(model: 'qwen_caption' | 'qwen_abliterated', prompt: string) {
+  const key = model === 'qwen_caption' ? 'ai_detailed_caption_prompt' : 'ai_qwen_abliterated_prompt'
+  try {
+    await settingStore.updateSettings({ [key]: prompt })
+    if (model === 'qwen_caption') detailedPrompt.value = prompt
+    else communityPrompt.value = prompt
+    message.success('已保存所选指令')
+  } catch { message.error('保存指令失败，请重试') }
+}
 
 onMounted(async () => {
   // Load settings
@@ -1549,6 +1567,7 @@ const systemStorageFolders = computed(() => [
             <el-space style="margin-top: 12px">
               <el-button type="primary" :loading="savingDetailedPrompt" @click="saveDetailedPrompt()">保存指令</el-button>
               <el-button :disabled="savingDetailedPrompt" @click="saveDetailedPrompt(true)">恢复默认</el-button>
+              <el-button @click="openPromptTest('qwen_caption')">指令测试</el-button>
             </el-space>
           </div>
           <div class="panel-card">
@@ -1560,8 +1579,11 @@ const systemStorageFolders = computed(() => [
             <el-space style="margin-top: 12px">
               <el-button type="primary" :loading="savingDetailedPrompt" @click="saveCommunityPrompt()">保存指令</el-button>
               <el-button :disabled="savingDetailedPrompt" @click="saveCommunityPrompt(true)">恢复默认</el-button>
+              <el-button @click="openPromptTest('qwen_abliterated')">指令测试</el-button>
             </el-space>
           </div>
+          <CaptionPromptTest v-model:show="promptTestVisible" :model="promptTestModel"
+            :prompt="promptTestModel === 'qwen_caption' ? detailedPrompt : communityPrompt" @select="selectTestPrompt" />
           <div class="panel-card">
             <div class="setting-info">
               <span class="label-text">补建照片索引</span>

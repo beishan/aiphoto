@@ -15,6 +15,9 @@ export interface CaptionSample {
 export type CaptionSampleInput = Pick<CaptionSample, 'instruction' | 'originalAnswer' | 'correctedAnswer' | 'modelName' | 'status'>
 
 export const photoApi = {
+  testCaption(id: number, model: string, prompt: string) {
+    return http.post<{ caption: string }>(`/photos/${id}/caption-test`, { model, prompt }, { timeout: 300000 })
+  },
   captionSamples(id: number) {
     return http.get<CaptionSample[]>(`/photos/${id}/caption-samples`)
   },

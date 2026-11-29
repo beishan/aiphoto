@@ -39,6 +39,12 @@ public class PhotoController {
 
     public record ChatRequest(List<com.aiphoto.service.PhotoChatService.Message> messages) {}
     public record CaptionRequest(String text) {}
+    public record CaptionTestRequest(String model, String prompt) {}
+
+    @PostMapping("/{id}/caption-test")
+    public Map<String, String> testCaption(@PathVariable Long id, @RequestBody CaptionTestRequest request) throws Exception {
+        return Map.of("caption", photoChatService.testCaption(id, request.model(), request.prompt()));
+    }
 
     @PostMapping("/{id}/ai-chat")
     public Map<String, String> chat(@PathVariable Long id, @RequestBody ChatRequest request) throws Exception {

@@ -22,6 +22,26 @@ public class PhotoChatService {
 
     public record Message(String role, String content) {}
 
+    public String testCaption(Long id, String model, String prompt) throws Exception {
+        if (model == null || !List.of("qwen_caption", "qwen_abliterated").contains(model)
+                || prompt == null || prompt.isBlank() || prompt.length() > 2000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择有效的模型并输入 1 至 2000 字的指令");
+        }
+        var photo = photos.findById(id).filter(value -> value.getDeletedAt() == null)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "照片不存在"));
+        if (!ai.modelStatus().enabled(model)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请先在模型管理启用所选模型");
+        }
+        byte[] data = storage.downloadBytes(photo.getFilePath());
+        var response = "qwen_caption".equals(model)
+                ? ai.detailedCaption(data, photo.getOriginalFilename(), prompt)
+                : ai.communityCaption(data, photo.getOriginalFilename(), prompt);
+        if (response == null || response.getCaption() == null || response.getCaption().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "模型未返回描述");
+        }
+        return response.getCaption();
+    }
+
     public String chat(Long id, List<Message> messages) throws Exception {
         if (messages == null || messages.isEmpty() || messages.size() > 12
                 || messages.stream().anyMatch(message -> message == null
