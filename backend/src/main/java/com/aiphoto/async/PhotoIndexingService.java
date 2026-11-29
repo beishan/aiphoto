@@ -107,8 +107,8 @@ public class PhotoIndexingService {
 
     public IndexPlan planPendingPhotos(boolean advancedCaption, boolean detailed) {
         var models = aiServiceClient.modelStatus();
-        if (detailed && !models.isDetailedCaptionAvailable()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请配置本地 Ollama 的 QWEN_OLLAMA_URL");
+        if (detailed && !models.enabled("qwen_caption")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请先在模型管理启用 Qwen 详细描述模型");
         }
         long max = photoRepository.maxPhotoId();
         boolean clipLarge = models.enabled("clip_large");

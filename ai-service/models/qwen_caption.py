@@ -1,14 +1,17 @@
-"""Detailed Chinese photo descriptions via a local Ollama instance."""
+"""Detailed Chinese photo descriptions from a local GGUF model."""
 
-import base64
-import http.client
-import io
-import json
-from urllib.parse import urlsplit
+import logging
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from PIL import Image
 
 from media import decode_media
 
-MODEL = "qwen2.5vl:3b"
+logger = logging.getLogger(__name__)
+WEIGHTS = "Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf"
+PROJECTOR = "mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf"
 PROMPT = (
     "用中文详细描述这张照片。先交代场景和主要人物，再描述清楚可见的衣着款式、颜色、配饰，"
     "以及各人物的姿势、身体朝向、手部动作和与周围物体的关系。"
@@ -17,36 +20,38 @@ PROMPT = (
 )
 
 
-def describe(base_url: str, data: bytes, filename: str) -> str:
-    url = urlsplit(base_url)
-    if url.scheme not in {"http", "https"} or not url.hostname or url.username or url.password:
-        raise ValueError("QWEN_OLLAMA_URL 必须是本地 Ollama 的 HTTP(S) 地址")
-    image = decode_media(data, filename)
-    image.thumbnail((1024, 1024))
-    buffer = io.BytesIO()
-    image.save(buffer, format="JPEG", quality=90)
-    body = {
-        "model": MODEL,
-        "messages": [{
-            "role": "user", "content": PROMPT,
-            "images": [base64.b64encode(buffer.getvalue()).decode("ascii")],
-        }],
-        "stream": False,
-        "keep_alive": 0,
-        "options": {"num_ctx": 2048, "num_predict": 384, "temperature": 0.1},
-    }
-    connection_type = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
-    connection = connection_type(url.hostname, url.port, timeout=240)
-    try:
-        connection.request("POST", url.path.rstrip("/") + "/api/chat", json.dumps(body).encode(),
-                           {"Content-Type": "application/json"})
-        response = connection.getresponse()
-        result = json.loads(response.read())
-        if response.status != 200:
-            raise RuntimeError(result.get("error") or f"Ollama HTTP {response.status}")
-        text = result.get("message", {}).get("content", "").strip()
-        if not text:
+class QwenCaptionModel:
+    def __init__(self, path: str, device: str):
+        use_gpu = device == "cuda"
+        self.command = [
+            "llama-mtmd-cuda" if use_gpu else "llama-mtmd-cpu",
+            "-m", str(Path(path) / WEIGHTS), "--mmproj", str(Path(path) / PROJECTOR),
+            "-ngl", "20" if use_gpu else "0", "--no-mmproj-offload",
+            "-c", "2048", "-b", "256", "-t", "4", "--temp", "0.1",
+        ]
+        self._run(Image.new("RGB", (224, 224), "white"), 1)
+
+    def describe(self, data: bytes, filename: str) -> str:
+        image = decode_media(data, filename)
+        image.thumbnail((896, 896))
+        caption = self._run(image, 384)
+        if not caption:
             raise RuntimeError("Qwen 未返回详细描述")
-        return text
-    finally:
-        connection.close()
+        return caption
+
+    def _run(self, image: Image.Image, max_tokens: int) -> str:
+        with TemporaryDirectory(prefix="qwen-caption-") as directory:
+            picture = Path(directory) / "photo.jpg"
+            image.save(picture, format="JPEG", quality=90)
+            try:
+                result = subprocess.run(
+                    [*self.command, "--image", str(picture), "-p", PROMPT, "-n", str(max_tokens)],
+                    capture_output=True, timeout=240, check=False,
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise RuntimeError("Qwen 详细描述推理超时") from exc
+        diagnostics = result.stderr.decode("utf-8", errors="replace")
+        if result.returncode:
+            logger.error("llama.cpp exited with code %s: %s", result.returncode, diagnostics[-4000:])
+            raise RuntimeError("Qwen 模型运行失败，请查看 AI 服务日志")
+        return result.stdout.decode("utf-8", errors="replace").strip()

@@ -35,7 +35,6 @@ public class AiServiceClient {
     @Data
     public static class ModelOverview {
         private List<ModelState> models;
-        private boolean detailedCaptionAvailable;
 
         public boolean enabled(String name) {
             return models.stream().anyMatch(model -> name.equals(model.getName()) && model.isEnabled());

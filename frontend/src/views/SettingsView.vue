@@ -411,6 +411,7 @@ const modelLabels: Record<ModelName, string> = {
   blip_base: 'BLIP Base 基础图片描述',
   ocr: 'Tesseract 文字识别模型',
   translation: 'OPUS-MT 图片描述翻译',
+  qwen_caption: 'Qwen2.5-VL 详细描述',
 }
 
 const typeToAiName = computed(() => Object.fromEntries(modelCatalog.value.map(item => [item.key, item.modelName])))

@@ -78,14 +78,8 @@ Jenkins 部署继续使用既有 `ENABLE_GPU` 参数。模型驻留数量由 `AI
 本次代码验证包括 61 项后端测试、9 项 AI 服务回归测试、前端类型检查与生产构建、开发 Compose/GPU 覆盖配置解析。AI 测试使用模型替身并实际验证图片解码与视频抽帧；真实权重推理、PostgreSQL 迁移执行及容器 GPU 可见性仍需在部署环境验收。
 ## Qwen 详细描述
 
-详细描述使用 NAS 或局域网中的 Ollama，模型为 `qwen2.5vl:3b`。在运行 Ollama 的机器上执行：
+在「设置 → 模型管理 → 在线下载」下载 Qwen2.5-VL 3B，点击「设为当前模型」。语言权重和图像编码文件会下载到现有模型存储目录。
 
-```bash
-ollama pull qwen2.5vl:3b
-```
+在「本地模型」中可为 Qwen 选择 CPU 或 GPU。选择 GPU 时，Jenkins 发版参数需要开启 `ENABLE_GPU`。AI 容器运行 llama.cpp，GPU 模式默认将 20 层放在显卡上，图像编码在 CPU 完成。
 
-Docker 方式安装 Ollama 时，可在其容器内执行 `docker exec ollama ollama pull qwen2.5vl:3b`。模型由 Ollama 下载和管理。
-
-在 Jenkins 的生产环境变量文件中设置 `QWEN_OLLAMA_URL=http://NAS局域网地址:11434`，地址必须能从 aiphoto 的 AI 容器访问。若两者已加入同一个 Docker 网络，也可以使用 Ollama 容器的网络别名。Ollama 接口仅开放给需要访问的本地服务。
-
-发版后，单张照片、批量索引和补建索引均可勾选「详细描述」。结果直接以中文生成，保存后可在照片信息侧栏和单张任务详情查看。Ollama 会在每次请求结束后释放模型驻留，以便其他模型使用显存。
+单张、批量及补建 AI 索引时勾选「详细描述」。结果可在照片信息侧栏或单张索引任务详情查看。

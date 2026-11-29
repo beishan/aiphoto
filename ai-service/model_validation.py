@@ -31,6 +31,10 @@ def validate_model_path(name: str, path: Path) -> None:
             weights = path / filename
             if not weights.is_file() or weights.stat().st_size == 0:
                 raise ValueError(f"OCR 模型目录缺少 {filename}")
+    elif name == "qwen_caption":
+        for filename in ("Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf", "mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf"):
+            if not (path / filename).is_file():
+                raise ValueError(f"Qwen 详细描述模型目录缺少 {filename}")
     elif name == "blip_base":
         for filename in ("config.json", "preprocessor_config.json", "vocab.txt", "model.safetensors"):
             if not (path / filename).is_file():

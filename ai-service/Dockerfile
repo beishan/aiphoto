@@ -1,5 +1,20 @@
 ARG AI_BASE_IMAGE=docker.m.daocloud.io/pytorch/pytorch:2.3.0-cuda12.1-cudnn8-runtime
 
+FROM docker.m.daocloud.io/nvidia/cuda:12.1.1-devel-ubuntu22.04 AS llama-builder
+ARG LLAMA_CPP_VERSION=b7200
+RUN apt-get update && apt-get install -y --no-install-recommends cmake curl ca-certificates g++ && \
+    curl -fL --retry 3 "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/tags/${LLAMA_CPP_VERSION}" \
+      -o /tmp/llama.tar.gz && mkdir /src && tar -xzf /tmp/llama.tar.gz -C /src --strip-components=1
+RUN cmake -S /src -B /tmp/llama-cpu -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+      -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF && \
+    cmake --build /tmp/llama-cpu --target llama-mtmd-cli --parallel 2 && \
+    install /tmp/llama-cpu/bin/llama-mtmd-cli /usr/local/bin/llama-mtmd-cpu
+RUN cmake -S /src -B /tmp/llama-cuda -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+      -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF \
+      -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="75;80;86;89" && \
+    cmake --build /tmp/llama-cuda --target llama-mtmd-cli --parallel 2 && \
+    install /tmp/llama-cuda/bin/llama-mtmd-cli /usr/local/bin/llama-mtmd-cuda
+
 FROM ${AI_BASE_IMAGE}
 
 WORKDIR /app
@@ -28,9 +43,13 @@ RUN --mount=type=cache,id=aiphoto-ai-pip,target=/root/.cache/pip,sharing=locked 
     --trusted-host mirrors.aliyun.com -r requirements.txt /tmp/ort-wheel/*.whl && \
     rm -f /tmp/ort-wheel/*.whl
 
+COPY --from=llama-builder /usr/local/bin/llama-mtmd-cpu /usr/local/bin/llama-mtmd-cuda /usr/local/bin/
+COPY --from=llama-builder /src/LICENSE /usr/share/doc/llama.cpp/LICENSE
+RUN llama-mtmd-cpu --help >/dev/null
+
 # Keep release metadata after the expensive dependency layer. Changing only the
 # application version must not invalidate downloaded and installed Python packages.
-ARG APP_VERSION=0.26.72
+ARG APP_VERSION=0.26.73
 ENV APP_VERSION=${APP_VERSION}
 LABEL com.aiphoto.managed="true" \
       com.aiphoto.storage-migration="true" \
