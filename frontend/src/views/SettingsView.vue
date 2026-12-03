@@ -878,6 +878,7 @@ const taskFilter = ref<'all' | 'running' | 'completed' | 'failed'>('all')
 const taskPage = ref(1)
 const taskPageSize = ref(20)
 const taskTotal = ref(0)
+const taskPageCount = computed(() => Math.max(1, Math.ceil(taskTotal.value / taskPageSize.value)))
 const taskLoading = ref(false)
 let taskRequest = 0
 const taskResult = ref<AiTask | null>(null)
@@ -1695,7 +1696,18 @@ const systemStorageFolders = computed(() => [
 
         <!-- ====== 任务与日志 ====== -->
         <div v-if="activeSection === 'tasks'" class="content-panel">
-          <div class="panel-header-row">
+          <div class="panel-header-row task-list-toolbar">
+            <nav class="task-page-controls" aria-label="任务列表分页">
+              <div class="task-page-buttons">
+                <el-button :disabled="taskLoading || taskPage <= 1" @click="changeTaskPage(taskPage - 1)">上一页</el-button>
+                <span aria-live="polite">第 {{ taskPage }} / {{ taskPageCount }} 页</span>
+                <el-button :disabled="taskLoading || taskPage >= taskPageCount" @click="changeTaskPage(taskPage + 1)">下一页</el-button>
+              </div>
+              <el-select :model-value="taskPageSize" aria-label="每页任务数" class="task-page-size" @change="changeTaskPageSize">
+                <el-option v-for="size in [10, 20, 50, 100]" :key="size" :label="`每页 ${size} 条`" :value="size" />
+              </el-select>
+              <span>共 {{ taskTotal }} 条</span>
+            </nav>
             <el-button @click="loadTasks()">刷新</el-button>
           </div>
           <!-- Filter tabs -->
@@ -1704,11 +1716,6 @@ const systemStorageFolders = computed(() => [
             { label: '已完成', value: 'completed' }, { label: '失败', value: 'failed' },
           ]" aria-label="任务状态筛选" />
           <div class="panel-card task-table-card">
-            <el-pagination
-              class="task-pagination" :current-page="taskPage" :page-size="taskPageSize" :total="taskTotal"
-              :page-sizes="[10, 20, 50, 100]" :pager-count="5" layout="total, sizes, prev, pager, next"
-              aria-label="任务列表分页" @current-change="changeTaskPage" @size-change="changeTaskPageSize"
-            />
             <el-table v-loading="taskLoading" :data="tasks" row-key="id" empty-text="暂无任务记录" aria-label="任务与日志">
               <el-table-column label="任务编号" width="96">
                 <template #default="{ row }">#{{ row.id }}</template>
@@ -3106,6 +3113,27 @@ const systemStorageFolders = computed(() => [
 }
 
 /* Tasks & Logs */
+
+.panel-header-row.task-list-toolbar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.task-page-controls,
+.task-page-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-page-controls {
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+
+.task-page-size {
+  width: 116px;
+}
 
 .task-table-card {
   min-width: 0;
