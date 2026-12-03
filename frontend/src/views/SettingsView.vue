@@ -1696,18 +1696,7 @@ const systemStorageFolders = computed(() => [
 
         <!-- ====== 任务与日志 ====== -->
         <div v-if="activeSection === 'tasks'" class="content-panel">
-          <div class="panel-header-row task-list-toolbar">
-            <nav class="task-page-controls" aria-label="任务列表分页">
-              <div class="task-page-buttons">
-                <el-button :disabled="taskLoading || taskPage <= 1" @click="changeTaskPage(taskPage - 1)">上一页</el-button>
-                <span aria-live="polite">第 {{ taskPage }} / {{ taskPageCount }} 页</span>
-                <el-button :disabled="taskLoading || taskPage >= taskPageCount" @click="changeTaskPage(taskPage + 1)">下一页</el-button>
-              </div>
-              <el-select :model-value="taskPageSize" aria-label="每页任务数" class="task-page-size" @change="changeTaskPageSize">
-                <el-option v-for="size in [10, 20, 50, 100]" :key="size" :label="`每页 ${size} 条`" :value="size" />
-              </el-select>
-              <span>共 {{ taskTotal }} 条</span>
-            </nav>
+          <div class="panel-header-row">
             <el-button @click="loadTasks()">刷新</el-button>
           </div>
           <!-- Filter tabs -->
@@ -1716,7 +1705,8 @@ const systemStorageFolders = computed(() => [
             { label: '已完成', value: 'completed' }, { label: '失败', value: 'failed' },
           ]" aria-label="任务状态筛选" />
           <div class="panel-card task-table-card">
-            <el-table v-loading="taskLoading" :data="tasks" row-key="id" empty-text="暂无任务记录" aria-label="任务与日志">
+            <el-table v-loading="taskLoading" :data="tasks" row-key="id" border stripe
+              empty-text="暂无任务记录" aria-label="任务与日志">
               <el-table-column label="任务编号" width="96">
                 <template #default="{ row }">#{{ row.id }}</template>
               </el-table-column>
@@ -1753,11 +1743,17 @@ const systemStorageFolders = computed(() => [
                 </template>
               </el-table-column>
             </el-table>
-            <el-pagination
-              v-if="taskTotal > taskPageSize" class="task-pagination" :current-page="taskPage"
-              :page-size="taskPageSize" :total="taskTotal" :pager-count="5" layout="prev, pager, next"
-              aria-label="任务列表底部分页" @current-change="changeTaskPage"
-            />
+            <nav class="task-page-controls" aria-label="任务列表分页">
+              <div class="task-page-buttons">
+                <el-button :disabled="taskLoading || taskPage <= 1" @click="changeTaskPage(taskPage - 1)">上一页</el-button>
+                <span aria-live="polite">第 {{ taskPage }} / {{ taskPageCount }} 页</span>
+                <el-button :disabled="taskLoading || taskPage >= taskPageCount" @click="changeTaskPage(taskPage + 1)">下一页</el-button>
+              </div>
+              <el-select :model-value="taskPageSize" aria-label="每页任务数" class="task-page-size" @change="changeTaskPageSize">
+                <el-option v-for="size in [10, 20, 50, 100]" :key="size" :label="`每页 ${size} 条`" :value="size" />
+              </el-select>
+              <span>共 {{ taskTotal }} 条</span>
+            </nav>
           </div>
           <el-dialog v-model="taskResultVisible" append-to-body :title="taskResult ? '任务 #' + taskResult.id + ' 的详情' : '任务详情'"
             width="min(760px, 94vw)" class="index-task-dialog" @closed="closeTaskResult">
@@ -3114,11 +3110,6 @@ const systemStorageFolders = computed(() => [
 
 /* Tasks & Logs */
 
-.panel-header-row.task-list-toolbar {
-  justify-content: space-between;
-  flex-wrap: wrap;
-}
-
 .task-page-controls,
 .task-page-buttons {
   display: flex;
@@ -3128,7 +3119,13 @@ const systemStorageFolders = computed(() => [
 
 .task-page-controls {
   flex-wrap: wrap;
+  justify-content: flex-end;
+  padding-top: 12px;
   font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .task-page-controls { justify-content: flex-start; }
 }
 
 .task-page-size {
@@ -3199,16 +3196,6 @@ const systemStorageFolders = computed(() => [
 .index-stage span:last-child { color: var(--text-secondary); }
 @media (max-width: 520px) {
   .index-result-list > div { grid-template-columns: 1fr; gap: 4px; }
-}
-
-.task-pagination {
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  padding-block: 8px;
-}
-
-@media (max-width: 640px) {
-  .task-pagination { justify-content: flex-start; }
 }
 
 .task-log-result {
