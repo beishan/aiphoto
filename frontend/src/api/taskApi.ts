@@ -1,5 +1,5 @@
 import http from './http'
-import type { PageResponse } from '@/types'
+import { normalizePage, type SpringPage } from './pageResponse'
 
 export interface AiTask {
   id: number
@@ -20,7 +20,8 @@ export const taskApi = {
     return http.post<AiTask>(`/tasks/${id}/control`, { action })
   },
   list(page = 0, size = 20, status = 'all') {
-    return http.get<PageResponse<AiTask>>('/tasks', { params: { page, size, status } })
+    return http.get<SpringPage<AiTask>>('/tasks', { params: { page, size, status } })
+      .then(response => ({ ...response, data: normalizePage(response.data) }))
   },
 
   get(id: number) {
