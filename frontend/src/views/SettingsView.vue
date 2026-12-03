@@ -1001,6 +1001,7 @@ async function indexMissingPhotos() {
 
 function openIndexingTasks() {
   taskFilter.value = 'all'
+  taskPage.value = 1
   activeSection.value = 'tasks'
   void loadTasks()
 }
@@ -1044,13 +1045,16 @@ async function loadTasks(silent = false) {
   try {
     const { data } = await taskApi.list(taskPage.value - 1, taskPageSize.value, taskFilter.value)
     if (request !== taskRequest) return
-    if (data.totalPages > 0 && taskPage.value > data.totalPages) {
-      taskPage.value = data.totalPages
-      void loadTasks(silent)
-      return
+    const lastPage = Math.max(1, data.totalPages)
+    taskTotal.value = data.totalElements
+    if (taskPage.value > lastPage) {
+      taskPage.value = lastPage
+      if (data.totalElements > 0) {
+        await loadTasks(silent)
+        return
+      }
     }
     tasks.value = data.content
-    taskTotal.value = data.totalElements
   } catch {
     if (request === taskRequest && !silent) message.error('加载任务列表失败')
   } finally {
@@ -1060,7 +1064,7 @@ async function loadTasks(silent = false) {
 
 async function pollTaskList(generation: number) {
   if (activeSection.value !== 'tasks' || generation !== taskListGeneration) return
-  await loadTasks(true)
+  if (!taskLoading.value) await loadTasks(true)
   if (activeSection.value === 'tasks' && generation === taskListGeneration) {
     taskListTimer = setTimeout(() => pollTaskList(generation), 3000)
   }
@@ -1078,6 +1082,7 @@ watch(taskFilter, () => {
 })
 
 function changeTaskPage(page: number) {
+  if (page === taskPage.value) return
   taskPage.value = page
   void loadTasks()
 }
@@ -1699,6 +1704,11 @@ const systemStorageFolders = computed(() => [
             { label: '已完成', value: 'completed' }, { label: '失败', value: 'failed' },
           ]" aria-label="任务状态筛选" />
           <div class="panel-card task-table-card">
+            <el-pagination
+              class="task-pagination" :current-page="taskPage" :page-size="taskPageSize" :total="taskTotal"
+              :page-sizes="[10, 20, 50, 100]" :pager-count="5" layout="total, sizes, prev, pager, next"
+              aria-label="任务列表分页" @current-change="changeTaskPage" @size-change="changeTaskPageSize"
+            />
             <el-table v-loading="taskLoading" :data="tasks" row-key="id" empty-text="暂无任务记录" aria-label="任务与日志">
               <el-table-column label="任务编号" width="96">
                 <template #default="{ row }">#{{ row.id }}</template>
@@ -1737,9 +1747,9 @@ const systemStorageFolders = computed(() => [
               </el-table-column>
             </el-table>
             <el-pagination
-              class="task-pagination" :current-page="taskPage" :page-size="taskPageSize" :total="taskTotal"
-              :page-sizes="[10, 20, 50, 100]" layout="total, sizes, prev, pager, next"
-              @current-change="changeTaskPage" @size-change="changeTaskPageSize"
+              v-if="taskTotal > taskPageSize" class="task-pagination" :current-page="taskPage"
+              :page-size="taskPageSize" :total="taskTotal" :pager-count="5" layout="prev, pager, next"
+              aria-label="任务列表底部分页" @current-change="changeTaskPage"
             />
           </div>
           <el-dialog v-model="taskResultVisible" append-to-body :title="taskResult ? '任务 #' + taskResult.id + ' 的详情' : '任务详情'"
@@ -3163,7 +3173,15 @@ const systemStorageFolders = computed(() => [
   .index-result-list > div { grid-template-columns: 1fr; gap: 4px; }
 }
 
-.task-pagination { display: flex; justify-content: flex-end; flex-wrap: wrap; padding-top: 16px; }
+.task-pagination {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  padding-block: 8px;
+}
+
+@media (max-width: 640px) {
+  .task-pagination { justify-content: flex-start; }
+}
 
 .task-log-result {
   font-size: 12px;
