@@ -20,7 +20,6 @@ import SystemMihomoNodesPanel from '@/components/SystemMihomoNodesPanel.vue'
 import StorageMigrationPanel from '@/components/StorageMigrationPanel.vue'
 import PhotoViewer from '@/components/PhotoViewer.vue'
 import CaptionPromptTest from '@/components/CaptionPromptTest.vue'
-import DetailedModelSelect from '@/components/DetailedModelSelect.vue'
 import { hideImages } from '@/composables/imageVisibility'
 import type { Photo } from '@/types'
 
@@ -116,10 +115,7 @@ async function selectTestPrompt(model: TestableCaptionModel, prompt: string) {
 }
 
 onMounted(async () => {
-  // Load settings
-  if (!settingStore.loaded) {
-    await settingStore.fetchSettings()
-  }
+  await loadIndexStageSettings()
   namingRule.value = settingStore.getSetting('photo_naming_rule', 'original')
   faceThreshold.value = Number(settingStore.getSetting('ai_face_cluster_threshold', '50'))
   searchThreshold.value = Number(settingStore.getSetting('ai_search_similarity_threshold', '25'))
@@ -958,8 +954,52 @@ function openTaskPhoto(index: number) {
   taskPhotoViewer.value = true
 }
 const indexingSubmitting = ref(false)
-const advancedCaption = ref(false)
-const detailedModels = ref<string[]>([])
+const defaultIndexStages: ModelName[] = ['clip', 'clip_large', 'insightface', 'yolo', 'ocr', 'blip_base', 'translation']
+const advancedIndexStages: ModelName[] = ['blip', 'qwen_caption', 'qwen_abliterated', 'gemma_caption']
+const indexStageGroups = [
+  { label: '常规索引', stages: defaultIndexStages },
+  { label: '高级与详细描述', stages: advancedIndexStages },
+]
+const indexStagePreference = 'ai_missing_index_stages'
+const indexStages = ref<ModelName[]>([])
+const indexStagesReady = ref(false)
+const indexStagesLoading = ref(false)
+const indexStagesSaving = ref(false)
+const enabledIndexStages = computed(() => new Set(models.value.filter(model => model.enabled).map(model => model.name)))
+const runnableIndexStages = computed(() => indexStages.value.filter(stage => enabledIndexStages.value.has(stage)))
+
+async function loadIndexStageSettings() {
+  indexStagesLoading.value = true
+  try {
+    const settings = await settingStore.fetchSettings()
+    if (settings) restoreIndexStages(settings)
+  } finally { indexStagesLoading.value = false }
+}
+
+function restoreIndexStages(settings: Record<string, string>) {
+  const saved = settings[indexStagePreference]
+  const allowed = saved == null ? advancedIndexStages.filter(stage => stage !== 'blip')
+    : [...defaultIndexStages, ...advancedIndexStages]
+  let stored: ModelName[] = []
+  try {
+    const value: unknown = JSON.parse(saved ?? settings.ai_detailed_models ?? '[]')
+    if (Array.isArray(value)) stored = allowed.filter(stage => value.includes(stage))
+  } catch { /* Invalid stored selections are ignored. */ }
+  indexStages.value = saved == null ? [...defaultIndexStages, ...stored] : stored
+  indexStagesReady.value = true
+}
+
+async function saveIndexStages(showConfirmation = true) {
+  indexStagesSaving.value = true
+  try {
+    await settingStore.updateSettings({ [indexStagePreference]: JSON.stringify(indexStages.value) })
+    if (showConfirmation) message.success('补建索引配置已保存到当前账号')
+    return true
+  } catch {
+    message.error('保存补建索引配置失败，请重试')
+    return false
+  } finally { indexStagesSaving.value = false }
+}
 const indexingJob = ref<{ taskId: number; count: number } | null>(null)
 const indexingStatus = ref<AiTask | null>(null)
 const indexingChecked = ref(false)
@@ -981,10 +1021,13 @@ async function pollIndexing() {
 }
 
 async function indexMissingPhotos() {
-  if (indexingSubmitting.value || indexingRunning.value) return
+  if (!indexStagesReady.value || indexStagesSaving.value || indexingSubmitting.value || indexingRunning.value
+      || !runnableIndexStages.value.length) return
+  const stages = runnableIndexStages.value
   indexingSubmitting.value = true
   try {
-    const { data } = await photoApi.indexMissing(advancedCaption.value, detailedModels.value)
+    if (!await saveIndexStages(false)) return
+    const { data } = await photoApi.indexMissing(stages)
     if (!indexingMounted) return
     indexingChecked.value = true
     indexingStatus.value = null
@@ -1649,14 +1692,28 @@ const systemStorageFolders = computed(() => [
             <div class="setting-info">
               <span class="label-text">补建照片索引</span>
               <span class="label-desc">
-                给旧照片补上已启用模型缺失的索引。Chinese-CLIP 用于语义搜索，InsightFace 用于识别人脸，OCR 用于提取可搜索的图片文字。
-                补建在后台执行，已经建立的索引会保留。
+                选择要补建的阶段，可同时勾选多个描述模型。选择按账号保存；补建只处理所选阶段中缺失的索引。
               </span>
             </div>
+            <p v-if="indexStagesLoading" class="info-label">正在读取当前账号的补建配置。</p>
+            <el-button v-else-if="!indexStagesReady" link type="primary" @click="loadIndexStageSettings">
+              读取补建配置失败，重试
+            </el-button>
+            <fieldset v-for="group in indexStageGroups" :key="group.label" class="ai-index-stage-group">
+              <legend>{{ group.label }}</legend>
+              <el-checkbox-group v-model="indexStages" :aria-label="group.label"
+                :disabled="!indexStagesReady || indexingSubmitting || indexStagesSaving">
+                <el-checkbox v-for="stage in group.stages" :key="stage" :value="stage"
+                  :disabled="!enabledIndexStages.has(stage)">
+                  {{ modelLabels[stage] }}{{ enabledIndexStages.has(stage) ? '' : '（不可用）' }}
+                </el-checkbox>
+              </el-checkbox-group>
+            </fieldset>
             <div class="ai-index-actions">
-              <el-checkbox v-model="advancedCaption" :disabled="indexingRunning || indexingSubmitting" title="额外运行 BLIP-2">高级描述</el-checkbox>
-              <DetailedModelSelect v-model="detailedModels" :disabled="indexingRunning || indexingSubmitting" />
-              <el-button type="primary" :loading="indexingSubmitting" :disabled="indexingRunning" @click="indexMissingPhotos">
+              <el-button :loading="indexStagesSaving && !indexingSubmitting" :disabled="!indexStagesReady || indexingSubmitting"
+                @click="saveIndexStages()">保存配置</el-button>
+              <el-button type="primary" :loading="indexingSubmitting"
+                :disabled="!indexStagesReady || indexStagesSaving || indexingRunning || !runnableIndexStages.length" @click="indexMissingPhotos">
                 {{ indexingRunning ? '正在补建索引' : '补建 AI 索引' }}
               </el-button>
               <el-button link type="primary" @click="openIndexingTasks">查看任务与日志</el-button>
@@ -3136,6 +3193,18 @@ const systemStorageFolders = computed(() => [
   min-width: 0;
   overflow: hidden;
   padding: 8px 10px 10px;
+}
+
+.ai-index-stage-group {
+  min-width: 0;
+  margin: 12px 0 0;
+  padding: 6px 12px;
+  border: 1px solid var(--separator);
+  border-radius: 8px;
+}
+
+.ai-index-stage-group legend {
+  padding-inline: 4px;
 }
 
 .ai-index-actions {

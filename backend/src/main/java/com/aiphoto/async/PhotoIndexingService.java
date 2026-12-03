@@ -18,6 +18,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
@@ -114,12 +116,23 @@ public class PhotoIndexingService {
         }
     }
 
+    private static final Set<String> PHOTO_STAGES = Set.of(
+            "clip", "clip_large", "insightface", "yolo", "ocr", "blip_base", "blip",
+            "qwen_caption", "qwen_abliterated", "gemma_caption");
+
     public void validateSelectedStages(List<String> stages) {
-        var allowed = java.util.Set.of("clip", "clip_large", "insightface", "yolo", "ocr", "blip_base", "blip", "qwen_caption", "qwen_abliterated", "gemma_caption");
-        if (stages.isEmpty() || stages.stream().anyMatch(stage -> stage == null || !allowed.contains(stage))) {
+        validateStages(stages, false);
+        requireEnabledStages(stages, aiServiceClient.modelStatus());
+    }
+
+    private void validateStages(List<String> stages, boolean includeTranslation) {
+        if (stages.isEmpty() || stages.stream().anyMatch(stage -> stage == null
+                || !(PHOTO_STAGES.contains(stage) || (includeTranslation && "translation".equals(stage))))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择有效的 AI 检测项目");
         }
-        var models = aiServiceClient.modelStatus();
+    }
+
+    private void requireEnabledStages(List<String> stages, AiServiceClient.ModelOverview models) {
         if (stages.stream().anyMatch(stage -> !models.enabled(stage))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "所选项目的模型尚未启用，请先在模型管理中启用");
         }
@@ -130,23 +143,41 @@ public class PhotoIndexingService {
     }
 
     public IndexPlan planPendingPhotos(boolean advancedCaption, List<String> detailedModels) {
-        var models = aiServiceClient.modelStatus();
         validateDetailedModels(detailedModels);
+        var models = aiServiceClient.modelStatus();
         if (detailedModels.stream().anyMatch(model -> !models.enabled(model))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "所选详细描述模型尚未启用");
         }
-        boolean detailed = detailedModels.contains("qwen_caption");
-        boolean community = detailedModels.contains("qwen_abliterated");
-        boolean gemma = detailedModels.contains("gemma_caption");
+        return buildIndexPlan(stage -> switch (stage) {
+            case "blip" -> advancedCaption && models.enabled(stage);
+            case "qwen_caption", "qwen_abliterated", "gemma_caption" -> detailedModels.contains(stage);
+            default -> models.enabled(stage);
+        });
+    }
+
+    public IndexPlan planPendingPhotos(List<String> stages) {
+        validateStages(stages, true);
+        requireEnabledStages(stages, aiServiceClient.modelStatus());
+        return buildIndexPlan(stages::contains);
+    }
+
+    private IndexPlan buildIndexPlan(Predicate<String> enabled) {
         long max = photoRepository.maxPhotoId();
-        boolean clipLarge = models.enabled("clip_large");
-        boolean clip = models.enabled("clip"), faces = models.enabled("insightface");
-        boolean tags = models.enabled("yolo"), caption = advancedCaption && models.enabled("blip");
-        boolean baseCaption = models.enabled("blip_base");
-        boolean ocr = models.enabled("ocr");
-        boolean translation = models.enabled("translation");
-        long total = photoRepository.countPendingIndex(0, max, clipLarge, clip, faces, tags, caption, ocr, translation, baseCaption, detailed, community, gemma);
-        return new IndexPlan(max, total, clipLarge, clip, faces, tags, caption, ocr, translation, baseCaption, detailed, community, gemma);
+        boolean clipLarge = enabled.test("clip_large");
+        boolean clip = enabled.test("clip");
+        boolean faces = enabled.test("insightface");
+        boolean tags = enabled.test("yolo");
+        boolean caption = enabled.test("blip");
+        boolean baseCaption = enabled.test("blip_base");
+        boolean ocr = enabled.test("ocr");
+        boolean translation = enabled.test("translation");
+        boolean detailed = enabled.test("qwen_caption");
+        boolean community = enabled.test("qwen_abliterated");
+        boolean gemma = enabled.test("gemma_caption");
+        long total = photoRepository.countPendingIndex(0, max, clipLarge, clip, faces, tags, caption, ocr,
+                translation, baseCaption, detailed, community, gemma);
+        return new IndexPlan(max, total, clipLarge, clip, faces, tags, caption, ocr, translation,
+                baseCaption, detailed, community, gemma);
     }
 
     public void validateDetailedModels(List<String> models) {
@@ -229,22 +260,31 @@ public class PhotoIndexingService {
                     errors.put("photo", "照片不存在或已删除");
                 } else {
                     stages.put("storage", "pending");
-                    stages.put("clip_large", stageStatus(models.enabled("clip_large"), photo.getLargeEmbedding() != null));
-                    stages.put("clip", stageStatus(models.enabled("clip"), photo.getEmbedding() != null));
-                    stages.put("insightface", stageStatus(models.enabled("insightface"), photo.isFacesIndexed()));
-                    stages.put("yolo", stageStatus(models.enabled("yolo"), photo.isTagsIndexed()));
-                    stages.put("ocr", stageStatus(models.enabled("ocr"), photo.isOcrIndexed()));
-                    stages.put("blip_base", stageStatus(models.enabled("blip_base"), photo.getBaseCaption() != null));
+                    stages.put("clip_large", plan != null && !plan.clipLarge() ? "skipped"
+                            : stageStatus(models.enabled("clip_large"), photo.getLargeEmbedding() != null));
+                    stages.put("clip", plan != null && !plan.clip() ? "skipped"
+                            : stageStatus(models.enabled("clip"), photo.getEmbedding() != null));
+                    stages.put("insightface", plan != null && !plan.faces() ? "skipped"
+                            : stageStatus(models.enabled("insightface"), photo.isFacesIndexed()));
+                    stages.put("yolo", plan != null && !plan.tags() ? "skipped"
+                            : stageStatus(models.enabled("yolo"), photo.isTagsIndexed()));
+                    stages.put("ocr", plan != null && !plan.ocr() ? "skipped"
+                            : stageStatus(models.enabled("ocr"), photo.isOcrIndexed()));
+                    stages.put("blip_base", plan != null && !plan.baseCaption() ? "skipped"
+                            : stageStatus(models.enabled("blip_base"), photo.getBaseCaption() != null));
                     stages.put("blip", advancedCaption
                             ? stageStatus(models.enabled("blip"), photo.isCaptionIndexed()) : "skipped");
-                    if (detailed) stages.put("qwen_caption", stageStatus(true, photo.getDetailedCaption() != null));
+                    if (detailed) stages.put("qwen_caption", stageStatus(plan == null || models.enabled("qwen_caption"),
+                            photo.getDetailedCaption() != null));
                     if ((selected != null && selected.contains("qwen_abliterated")) || detailedModels.contains("qwen_abliterated") || (plan != null && plan.community())) {
                         stages.put("qwen_abliterated", stageStatus(models.enabled("qwen_abliterated"), selected == null && photo.getDetailedCaptionAbliterated() != null));
                     }
                     if ((selected != null && selected.contains("gemma_caption")) || detailedModels.contains("gemma_caption") || (plan != null && plan.gemma())) {
                         stages.put("gemma_caption", stageStatus(models.enabled("gemma_caption"), selected == null && photo.getDetailedCaptionGemma() != null));
                     }
-                    if (models.enabled("translation")) {
+                    boolean translate = selected == null && (plan == null || plan.translation())
+                            && models.enabled("translation");
+                    if (translate) {
                         stages.put("translation", stageStatus(true, photo.getAiCaptionZh() != null));
                     }
                     if (selected != null) {
@@ -325,7 +365,7 @@ public class PhotoIndexingService {
                                     aiServiceClient.gemmaCaption(data, filename, requestingUserId == null ? null
                                             : settingService.getSetting(requestingUserId, "ai_gemma_caption_prompt")).getCaption()));
                         }
-                        if (selected == null && models.enabled("translation") && photo.getBaseCaptionZh() == null) {
+                        if (translate && photo.getBaseCaptionZh() == null) {
                             Photo saved = "completed".equals(stages.get("blip_base"))
                                     ? photoRepository.findById(id).orElse(photo) : photo;
                             String caption = saved.getBaseCaption();
@@ -335,7 +375,7 @@ public class PhotoIndexingService {
                                         id, caption, aiServiceClient.translateCaption(caption)));
                             }
                         }
-                        if (selected == null && models.enabled("translation") && photo.getAiCaptionZh() == null) {
+                        if (translate && photo.getAiCaptionZh() == null) {
                             Photo saved = "completed".equals(stages.get("blip"))
                                     ? photoRepository.findById(id).orElse(photo) : photo;
                             String caption = saved.getAiCaption();

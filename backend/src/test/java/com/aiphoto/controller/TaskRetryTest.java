@@ -19,6 +19,42 @@ import org.springframework.security.core.Authentication;
 
 class TaskRetryTest {
     @Test
+    void retryRetainsPendingIndexStagesIncludingTranslation() throws Exception {
+        var tasks = mock(AiTaskRepository.class);
+        var indexing = mock(PhotoIndexingService.class);
+        var users = mock(UserRepository.class);
+        var auth = mock(Authentication.class);
+        var mapper = new ObjectMapper();
+        var stages = List.of("translation", "gemma_caption");
+        var old = new AiTask();
+        old.setType(AiTask.TaskType.INDEX);
+        old.setStatus(AiTask.TaskStatus.FAILED);
+        old.setPhotoIdsJson("[]");
+        old.setRequestJson(mapper.writeValueAsString(new PhotoController.IndexSelectedRequest(
+                null, false, false, stages)));
+        var user = new User();
+        user.setId(3L);
+        var plan = new PhotoIndexingService.IndexPlan(8, 1, false, false, false, false, false,
+                false, true, false, false, false, true);
+        when(tasks.findById(4L)).thenReturn(Optional.of(old));
+        when(auth.getName()).thenReturn("alice");
+        when(users.findByUsername("alice")).thenReturn(Optional.of(user));
+        when(indexing.planPendingPhotos(stages)).thenReturn(plan);
+        when(tasks.save(any(AiTask.class))).thenAnswer(call -> {
+            AiTask task = call.getArgument(0);
+            task.setId(5L);
+            return task;
+        });
+
+        new TaskController(tasks, indexing, users, mock(PhotoRepository.class), mapper).retry(4L, auth);
+
+        verify(indexing).isTaskActive(4L);
+        verify(indexing).planPendingPhotos(stages);
+        verify(indexing).indexPendingPhotos(5L, plan, 3L);
+        verifyNoMoreInteractions(indexing);
+    }
+
+    @Test
     void retryRetainsBatchDetailedModels() throws Exception {
         var tasks = mock(AiTaskRepository.class);
         var indexing = mock(PhotoIndexingService.class);

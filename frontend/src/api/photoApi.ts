@@ -40,9 +40,9 @@ export const photoApi = {
   indexStages(id: number, stages: string[]) {
     return http.post<{ taskId: number; count: number }>('/photos/index-selected', { ids: [id], stages })
   },
-  indexMissing(advancedCaption = false, detailedModels: string[] = []) {
+  indexMissing(stages: string[]) {
     return http.post<{ taskId: number; count: number }>('/photos/index-all', undefined,
-      { params: { advancedCaption, detailedModels: detailedModels.length ? detailedModels.join(',') : undefined } })
+      { params: { stages: stages.join(',') } })
   },
 
   browse(beforeId?: number, size = 40) {

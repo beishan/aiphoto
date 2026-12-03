@@ -298,9 +298,11 @@ public class PhotoController {
     public ResponseEntity<Map<String, Object>> indexAllPhotos(Authentication authentication,
             @RequestParam(defaultValue = "false") boolean advancedCaption,
             @RequestParam(defaultValue = "false") boolean detailedCaption,
-            @RequestParam(required = false) List<String> detailedModels) {
+            @RequestParam(required = false) List<String> detailedModels,
+            @RequestParam(required = false) List<String> stages) {
         List<String> models = detailedModels == null ? (detailedCaption ? List.of("qwen_caption") : List.of()) : detailedModels;
-        var plan = photoIndexingService.planPendingPhotos(advancedCaption, models);
+        var plan = stages == null ? photoIndexingService.planPendingPhotos(advancedCaption, models)
+                : photoIndexingService.planPendingPhotos(stages);
         if (plan.total() == 0) {
             return ResponseEntity.ok(Map.of("taskId", 0, "count", 0, "message", "No photos to index"));
         }
@@ -309,7 +311,7 @@ public class PhotoController {
         AiTask aiTask = new AiTask();
         aiTask.setType(AiTask.TaskType.INDEX);
         aiTask.setPhotoIdsJson("[]");
-        aiTask.setRequestJson(writeIndexRequest(new IndexSelectedRequest(null, advancedCaption, detailedCaption, null, models)));
+        aiTask.setRequestJson(writeIndexRequest(new IndexSelectedRequest(null, advancedCaption, detailedCaption, stages, stages == null ? models : null)));
         aiTask = aiTaskRepository.save(aiTask);
 
         photoIndexingService.indexPendingPhotos(aiTask.getId(), plan, getUserId(authentication));

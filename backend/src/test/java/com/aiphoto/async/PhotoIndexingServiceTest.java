@@ -39,6 +39,54 @@ class PhotoIndexingServiceTest {
     }
 
     @Test
+    void pendingIndexExecutesOnlySelectedMissingStages() throws Exception {
+        var client = mock(AiServiceClient.class);
+        var photos = mock(PhotoRepository.class);
+        var tasks = mock(AiTaskRepository.class);
+        var storage = mock(LocalStorageService.class);
+        var writer = mock(IndexResultService.class);
+        var service = new PhotoIndexingService(client, photos, tasks, mock(ProgressWebSocketHandler.class),
+                storage, mock(SettingService.class), writer, new ObjectMapper());
+        var models = new AiServiceClient.ModelOverview();
+        models.setModels(List.of(state("clip"), state("translation"), state("qwen_caption"),
+                state("qwen_abliterated"), state("gemma_caption")));
+        when(client.modelStatus()).thenReturn(models);
+        when(photos.maxPhotoId()).thenReturn(1L);
+        when(photos.countPendingIndex(0, 1, false, false, false, false, false, false, false, false, true, true, true))
+                .thenReturn(1L);
+        when(photos.pendingIndexIds(eq(0L), eq(1L), eq(false), eq(false), eq(false), eq(false), eq(false),
+                eq(false), eq(false), eq(false), eq(true), eq(true), eq(true), any())).thenReturn(List.of(1L));
+        var task = new AiTask();
+        task.setId(12L);
+        task.setType(AiTask.TaskType.INDEX);
+        when(tasks.findById(12L)).thenReturn(Optional.of(task));
+        var photo = new Photo();
+        photo.setFilePath("photo.jpg");
+        photo.setOriginalFilename("photo.jpg");
+        photo.setBaseCaption("Already indexed");
+        photo.setDetailedCaption("Existing Qwen original");
+        when(photos.findById(1L)).thenReturn(Optional.of(photo));
+        byte[] data = {1};
+        when(storage.downloadBytes("photo.jpg")).thenReturn(data);
+        var answer = new AiServiceClient.CaptionResponse();
+        answer.setCaption("New caption");
+        when(client.communityCaption(data, "photo.jpg", null)).thenReturn(answer);
+        when(client.gemmaCaption(data, "photo.jpg", null)).thenReturn(answer);
+
+        var plan = service.planPendingPhotos(List.of("qwen_caption", "qwen_abliterated", "gemma_caption"));
+        assertThat(plan.total()).isEqualTo(1L);
+        service.indexPendingPhotos(12L, plan, 2L);
+
+        verify(client, times(2)).modelStatus();
+        verify(client).communityCaption(data, "photo.jpg", null);
+        verify(client).gemmaCaption(data, "photo.jpg", null);
+        verifyNoMoreInteractions(client);
+        verify(writer).saveCommunityCaption(1L, "New caption");
+        verify(writer).saveGemmaCaption(1L, "New caption");
+        assertThat(task.getStatus()).isEqualTo(AiTask.TaskStatus.COMPLETED);
+    }
+
+    @Test
     void selectedGemmaUsesItsPromptAndStoresSeparateCaption() throws Exception {
         var client = mock(AiServiceClient.class);
         var photos = mock(PhotoRepository.class);

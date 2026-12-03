@@ -11,6 +11,7 @@ export const useSettingStore = defineStore('setting', () => {
       const { data } = await settingApi.getAll()
       settings.value = data
       loaded.value = true
+      return data
     } catch (e) {
       console.error('Failed to load settings', e)
     }
