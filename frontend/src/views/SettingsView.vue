@@ -73,6 +73,16 @@ const navGroups = computed(() => [
 })))
 
 const activeSection = ref('profile')
+const pageVisible = ref(!document.hidden)
+const taskListVisible = computed(() => pageVisible.value && activeSection.value === 'tasks')
+const indexingPanelVisible = computed(() => pageVisible.value && activeSection.value === 'ai-index')
+
+function updatePageVisibility() {
+  pageVisible.value = !document.hidden
+}
+
+onMounted(() => document.addEventListener('visibilitychange', updatePageVisibility))
+onUnmounted(() => document.removeEventListener('visibilitychange', updatePageVisibility))
 
 // ===== General Settings =====
 const namingRule = ref('original')
@@ -131,7 +141,6 @@ onMounted(async () => {
     loadTags(),
     loadFolders(),
     loadModels(),
-    loadTasks(),
     loadStorageInfo(),
     loadSystemInfo(),
   ])
@@ -879,7 +888,6 @@ const taskLoading = ref(false)
 let taskRequest = 0
 const taskResult = ref<AiTask | null>(null)
 const taskResultVisible = ref(false)
-let taskDetailTimer: ReturnType<typeof setTimeout> | undefined
 let taskListTimer: ReturnType<typeof setTimeout> | undefined
 let taskListGeneration = 0
 const taskDetailRefresh = ref(0)
@@ -1005,19 +1013,23 @@ const indexingStatus = ref<AiTask | null>(null)
 const indexingChecked = ref(false)
 let indexingTimer: ReturnType<typeof setTimeout> | undefined
 let indexingMounted = true
+let indexingPolling = false
 const indexingRunning = computed(() => !!indexingJob.value &&
   (!indexingStatus.value || ['PENDING', 'RUNNING', 'PAUSED'].includes(indexingStatus.value.status)))
 
 async function pollIndexing() {
   const job = indexingJob.value
-  if (!job || !indexingMounted) return
+  if (!job || !indexingPanelVisible.value || !indexingRunning.value || indexingPolling) return
+  indexingPolling = true
   try {
     const { data } = await taskApi.get(job.taskId)
     if (!indexingMounted || indexingJob.value?.taskId !== job.taskId) return
     indexingStatus.value = data
-    if (!indexingRunning.value) void loadTasks()
   } catch { /* Retry temporary errors while the task is running. */ }
-  if (indexingMounted && indexingRunning.value) indexingTimer = setTimeout(pollIndexing, 2000)
+  finally { indexingPolling = false }
+  if (indexingMounted && indexingPanelVisible.value && indexingRunning.value) {
+    indexingTimer = setTimeout(pollIndexing, 2000)
+  }
 }
 
 async function indexMissingPhotos() {
@@ -1034,7 +1046,6 @@ async function indexMissingPhotos() {
     indexingJob.value = data.taskId ? data : null
     if (data.taskId) {
       message.success(`已提交补建任务，待处理 ${data.count} 张照片`)
-      void pollIndexing()
     } else {
       message.info('没有需要补建索引的照片')
     }
@@ -1047,43 +1058,55 @@ function openIndexingTasks() {
   taskFilter.value = 'all'
   taskPage.value = 1
   activeSection.value = 'tasks'
-  void loadTasks()
 }
+
+watch([indexingPanelVisible, indexingJob], () => {
+  clearTimeout(indexingTimer)
+  void pollIndexing()
+})
 
 onUnmounted(() => { indexingMounted = false; clearTimeout(indexingTimer) })
 
-async function refreshTaskResult() {
-  if (!taskResultVisible.value || !taskResult.value) return
-  const id = taskResult.value.id
-  try {
-    const { data } = await taskApi.get(id)
-    if (!taskResultVisible.value || taskResult.value?.id !== id) return
-    taskResult.value = data
-    taskDetailRefresh.value++
-  } catch { /* Retry on the next refresh. */ }
-  if (taskResultVisible.value && taskResult.value?.id === id &&
-      ['RUNNING', 'PENDING', 'PAUSED'].includes(taskResult.value.status)) {
-    taskDetailTimer = setTimeout(refreshTaskResult, 2000)
+watch([taskListVisible, taskResultVisible, () => taskResult.value?.id], ([panelVisible, dialogVisible, taskId], _old, onCleanup) => {
+  if (!panelVisible || !dialogVisible || taskId == null) return
+  let active = true
+  const id = taskId
+  let taskDetailTimer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => {
+    active = false
+    clearTimeout(taskDetailTimer)
+  })
+  void refreshTaskResult()
+
+  async function refreshTaskResult() {
+    if (!active || !taskListVisible.value || !taskResultVisible.value) return
+    try {
+      const { data } = await taskApi.get(id)
+      if (!active) return
+      taskResult.value = data
+      taskDetailRefresh.value++
+    } catch { /* Retry on the next refresh. */ }
+    if (active && taskListVisible.value && taskResultVisible.value && taskResult.value &&
+        ['RUNNING', 'PENDING', 'PAUSED'].includes(taskResult.value.status)) {
+      taskDetailTimer = setTimeout(refreshTaskResult, 2000)
+    }
   }
-}
+})
 
 function showTaskResult(task: AiTask) {
-  clearTimeout(taskDetailTimer)
   taskResult.value = task
   taskResultVisible.value = true
-  void refreshTaskResult()
 }
 function closeTaskResult() {
-  clearTimeout(taskDetailTimer)
   taskResult.value = null
 }
 onUnmounted(() => {
-  clearTimeout(taskDetailTimer)
   clearTimeout(taskListTimer)
   taskListGeneration++
 })
 
 async function loadTasks(silent = false) {
+  if (!taskListVisible.value) return
   const request = ++taskRequest
   if (!silent) taskLoading.value = true
   try {
@@ -1107,17 +1130,17 @@ async function loadTasks(silent = false) {
 }
 
 async function pollTaskList(generation: number) {
-  if (activeSection.value !== 'tasks' || generation !== taskListGeneration) return
+  if (!taskListVisible.value || generation !== taskListGeneration) return
   if (!taskLoading.value) await loadTasks(true)
-  if (activeSection.value === 'tasks' && generation === taskListGeneration) {
+  if (taskListVisible.value && generation === taskListGeneration) {
     taskListTimer = setTimeout(() => pollTaskList(generation), 3000)
   }
 }
 
-watch(activeSection, section => {
+watch(taskListVisible, visible => {
   clearTimeout(taskListTimer)
   const generation = ++taskListGeneration
-  if (section === 'tasks') void pollTaskList(generation)
+  if (visible) void pollTaskList(generation)
 })
 
 watch(taskFilter, () => {
