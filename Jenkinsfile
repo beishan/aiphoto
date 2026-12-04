@@ -140,14 +140,21 @@ def runDeployment(String action) {
 }
 
 def finishRelease() {
-    withCredentials([file(credentialsId: env.PRODUCTION_ENV_CREDENTIAL_ID, variable: 'AIPHOTO_ENV_FILE')]) {
-        catchError(buildResult: 'UNSTABLE', stageResult: 'UNSTABLE', catchInterruptions: false,
-                message: '部署已成功，但存储映射或 Jenkins 参数默认值保存失败。') {
-            def mappings = sh(script: './scripts/deploy.sh save-storage-mappings "$AIPHOTO_ENV_FILE"', returnStdout: true)
-            configureReleaseParameters(mappings, params.ENABLE_GPU == true)
+    stage('Save Release Defaults') {
+        catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE', catchInterruptions: false,
+                message: '部署和健康检查已通过，但存储映射或 Jenkins 参数默认值保存失败。') {
+            withCredentials([file(credentialsId: env.PRODUCTION_ENV_CREDENTIAL_ID, variable: 'AIPHOTO_ENV_FILE')]) {
+                def mappings = sh(script: './scripts/deploy.sh save-storage-mappings "$AIPHOTO_ENV_FILE"', returnStdout: true)
+                configureReleaseParameters(mappings, params.ENABLE_GPU == true)
+            }
         }
-        if (sh(script: './scripts/deploy.sh cleanup "$AIPHOTO_ENV_FILE" "$PREVIOUS_IMAGES_FILE"', returnStatus: true) != 0) {
-            unstable('部署已成功，但历史镜像清理未完成，请查看 Jenkins 清理日志。')
+    }
+    stage('Clean Release Images') {
+        catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE', catchInterruptions: false,
+                message: '部署和健康检查已通过，但历史镜像清理未完成，请查看清理日志。') {
+            withCredentials([file(credentialsId: env.PRODUCTION_ENV_CREDENTIAL_ID, variable: 'AIPHOTO_ENV_FILE')]) {
+                sh './scripts/deploy.sh cleanup "$AIPHOTO_ENV_FILE" "$PREVIOUS_IMAGES_FILE"'
+            }
         }
     }
     echo "aiphoto ${env.RELEASE_TAG} 构建和部署成功。"
