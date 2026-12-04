@@ -1774,7 +1774,9 @@ const systemStorageFolders = computed(() => [
             </nav>
           </div>
           <el-dialog v-model="taskResultVisible" append-to-body :title="taskResult ? '任务 #' + taskResult.id + ' 的详情' : '任务详情'"
-            :width="taskResult?.type === 'INDEX' ? 'min(1200px, 94vw)' : 'min(760px, 94vw)'" class="index-task-dialog" @closed="closeTaskResult">
+            :width="taskResult?.type === 'INDEX' ? 'min(1200px, 94vw)' : 'min(760px, 94vw)'"
+            :top="taskResult?.type === 'INDEX' ? 'clamp(12px, 4dvh, 48px)' : undefined"
+            :class="{ 'index-task-dialog': taskResult?.type === 'INDEX' }" @closed="closeTaskResult">
             <template v-if="taskResult?.type === 'INDEX'">
               <div class="index-result">
                 <section class="index-summary">
@@ -3167,7 +3169,13 @@ const systemStorageFolders = computed(() => [
 .task-log-status.completed { background: rgba(48, 209, 88, 0.15); color: var(--success); }
 .task-log-status.failed { background: rgba(255, 69, 58, 0.15); color: var(--danger); }
 
-.index-result { max-height: 72vh; overflow-y: auto; display: grid; gap: 18px; padding: 2px 4px 8px; color: var(--text-primary); }
+:global(.el-dialog.index-task-dialog) {
+  height: 92dvh;
+  max-height: calc(100dvh - var(--el-dialog-margin-top) - 16px);
+  margin-bottom: 16px;
+}
+:global(.index-task-dialog .el-dialog__body) { flex: 1 1 auto; }
+.index-result { display: grid; gap: 18px; padding: 2px 4px 8px; color: var(--text-primary); }
 .index-summary { padding: 16px; border-radius: 12px; background: var(--bg-tertiary); }
 .index-summary-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 .index-summary-heading strong { font-size: 15px; }

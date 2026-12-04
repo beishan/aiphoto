@@ -313,7 +313,7 @@ function filename(entry: TaskPhotoResult) {
 .photo-pane-header h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
 .photo-display-control { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 13px; }
 .photo-filter { width: 120px; flex-shrink: 0; }
-.photo-entries { display: grid; gap: 5px; margin: 12px 0; min-height: 48px; max-height: 380px; overflow-y: auto; }
+.photo-entries { display: grid; gap: 5px; margin: 12px 0; min-height: 48px; max-height: clamp(180px, 50dvh, 900px); overflow-y: auto; }
 .photo-entry { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; text-align: left; gap: 8px; padding: 6px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text-primary); cursor: pointer; }
 .photo-entry:is(:hover, :focus-visible, .selected) { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 .photo-entry img, .photo-placeholder { width: 52px; height: 38px; object-fit: cover; border-radius: 5px; }
