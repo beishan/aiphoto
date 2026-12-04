@@ -1742,16 +1742,22 @@ const systemStorageFolders = computed(() => [
               <el-table-column label="完成时间" min-width="165">
                 <template #default="{ row }">{{ row.finishedAt ? formatDate(row.finishedAt) : '—' }}</template>
               </el-table-column>
-              <el-table-column label="操作" min-width="184">
+              <el-table-column label="操作" min-width="244">
                 <template #default="{ row }">
-                  <el-button v-if="row.resultJson || row.type === 'INDEX'" link type="primary" @click="showTaskResult(row)">查看详情</el-button>
-                  <el-button v-if="row.type === 'INDEX' && ['COMPLETED', 'FAILED', 'STOPPED'].includes(row.status)"
-                    link type="primary" :disabled="controllingTask !== null" @click="retryTask(row)">重新执行</el-button>
-                  <template v-if="canControlTask(row)">
-                    <el-button v-if="row.status === 'PAUSED'" link type="primary" :disabled="controllingTask !== null" @click="controlTask(row, 'resume')">继续</el-button>
-                    <el-button v-else link :disabled="controllingTask !== null" @click="controlTask(row, 'pause')">暂停</el-button>
-                    <el-button link type="danger" :disabled="controllingTask !== null" @click="controlTask(row, 'stop')">停止</el-button>
-                  </template>
+                  <div class="task-row-actions">
+                    <el-button v-if="row.resultJson || row.type === 'INDEX'" size="small" type="primary" plain
+                      @click="showTaskResult(row)">查看详情</el-button>
+                    <el-button v-if="row.type === 'INDEX' && ['COMPLETED', 'FAILED', 'STOPPED'].includes(row.status)"
+                      size="small" :disabled="controllingTask !== null" @click="retryTask(row)">重新执行</el-button>
+                    <template v-if="canControlTask(row)">
+                      <el-button v-if="row.status === 'PAUSED'" size="small" :disabled="controllingTask !== null"
+                        @click="controlTask(row, 'resume')">继续</el-button>
+                      <el-button v-else size="small" :disabled="controllingTask !== null"
+                        @click="controlTask(row, 'pause')">暂停</el-button>
+                      <el-button size="small" type="danger" plain :disabled="controllingTask !== null"
+                        @click="controlTask(row, 'stop')">停止</el-button>
+                    </template>
+                  </div>
                 </template>
               </el-table-column>
             </el-table>
@@ -1773,7 +1779,7 @@ const systemStorageFolders = computed(() => [
               <div class="index-result">
                 <section class="index-summary">
                   <div class="index-summary-heading"><strong>{{ getTaskStatusText(taskResult.status) }}</strong><span>{{ taskResult.progress }}%</span></div>
-                  <el-button v-if="['COMPLETED', 'FAILED', 'STOPPED'].includes(taskResult.status)" link type="primary"
+                  <el-button v-if="['COMPLETED', 'FAILED', 'STOPPED'].includes(taskResult.status)" size="small"
                     :disabled="controllingTask !== null" @click="retryTask(taskResult)">重新执行</el-button>
                   <el-progress :percentage="taskResult.progress" :show-text="false" />
                   <div v-if="taskDetails.planned != null" class="index-counts">
@@ -3100,6 +3106,16 @@ const systemStorageFolders = computed(() => [
 
 .task-page-size {
   width: 116px;
+}
+
+.task-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.task-row-actions :deep(.el-button) {
+  margin-left: 0;
 }
 
 .task-table-card {
