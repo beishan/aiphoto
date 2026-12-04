@@ -161,6 +161,8 @@ CREATE TABLE IF NOT EXISTS ai_tasks (
     finished_at TIMESTAMP
 );
 ALTER TABLE ai_tasks ADD COLUMN IF NOT EXISTS request_json TEXT;
+ALTER TABLE ai_tasks ADD COLUMN IF NOT EXISTS index_plan_json TEXT;
+ALTER TABLE ai_tasks ADD COLUMN IF NOT EXISTS index_user_id BIGINT;
 
 CREATE TABLE IF NOT EXISTS ai_task_photo_results (
     task_id BIGINT NOT NULL REFERENCES ai_tasks(id) ON DELETE CASCADE,

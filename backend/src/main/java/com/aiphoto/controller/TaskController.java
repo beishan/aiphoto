@@ -74,6 +74,7 @@ public class TaskController {
             task.setType(AiTask.TaskType.INDEX);
             task.setPhotoIdsJson(mapper.writeValueAsString(ids));
             task.setRequestJson(mapper.writeValueAsString(request));
+            task.setIndexUserId(userId);
             if (plan != null) {
                 var pending = photoIndexingService.preparePendingTask(task, plan);
                 photoIndexingService.indexPendingPhotos(pending.id(), plan, pending.count(), userId);
@@ -93,7 +94,11 @@ public class TaskController {
 
     @PostMapping("/{id}/control")
     public AiTask control(@PathVariable Long id, @RequestBody TaskControl request) {
-        return photoIndexingService.control(id, request.action());
+        AiTask task = photoIndexingService.control(id, request.action());
+        if ("resume".equals(request.action()) && !photoIndexingService.isTaskActive(id)) {
+            photoIndexingService.resumeInterruptedTask(id);
+        }
+        return task;
     }
 
     public record TaskControl(String action) {}

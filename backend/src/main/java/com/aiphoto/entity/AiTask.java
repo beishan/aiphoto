@@ -35,6 +35,13 @@ public class AiTask {
     @Column(columnDefinition = "TEXT")
     private String requestJson;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(columnDefinition = "TEXT")
+    private String indexPlanJson;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Long indexUserId;
+
     @CreationTimestamp
     private LocalDateTime createdAt;
 

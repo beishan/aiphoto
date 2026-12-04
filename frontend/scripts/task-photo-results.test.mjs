@@ -73,6 +73,11 @@ test('task photo results preserve stages and errors across paging, filtering and
     assert.deepEqual((await resultPage(3, 'processed')).map(row => row.photoId), [8, 12])
     assert.deepEqual((await resultPage(3, 'RUNNING')).map(row => row.photoId), [9])
     assert.deepEqual((await resultPage(3, 'PENDING', 48, 8399)).map(row => row.photoId).slice(-2), [8451, 8452])
+    const reset = repository.match(/@Query\(value = """(\s*UPDATE ai_task_photo_results SET status = 'PENDING'[\s\S]*?)""", nativeQuery = true\)/)[1]
+    await db.query(bind(reset, ['taskId']), [3])
+    assert.deepEqual((await resultPage(3, 'RUNNING')).map(row => row.photoId), [])
+    assert.equal((await resultPage(3, 'PENDING'))[0].photoId, 9)
+    assert.deepEqual((await resultPage(3, 'processed')).map(row => row.photoId), [8, 12])
     await db.exec("DELETE FROM ai_tasks WHERE id IN (1, 3)")
     assert.equal(Number((await db.query('SELECT COUNT(*) FROM ai_task_photo_results')).rows[0].count), 0)
   } finally {

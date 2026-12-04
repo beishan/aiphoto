@@ -227,19 +227,27 @@ class PhotoIndexingServiceTest {
         verify(writer).saveBaseCaption(1L, base.getCaption());
         verify(client, never()).caption(any(), any());
 
-        service.indexPhotos(21L, List.of(1L), 1L, true);
+        var advancedTask = new AiTask();
+        advancedTask.setId(22L);
+        advancedTask.setType(AiTask.TaskType.INDEX);
+        when(tasks.findById(22L)).thenReturn(Optional.of(advancedTask));
+        service.indexPhotos(22L, List.of(1L), 1L, true);
         verify(writer, times(2)).saveBaseCaption(1L, base.getCaption());
         verify(writer).saveCaption(1L, advanced.getCaption());
-        assertThat(task.getStatus()).isEqualTo(AiTask.TaskStatus.COMPLETED);
+        assertThat(advancedTask.getStatus()).isEqualTo(AiTask.TaskStatus.COMPLETED);
 
         verify(client, never()).detailedCaption(any(), any(), any());
         var detailed = new AiServiceClient.CaptionResponse();
         detailed.setCaption("一只猫趴在木椅上，前爪伸向椅面边缘。");
         when(client.detailedCaption(image, "cat.jpg", null)).thenReturn(detailed);
-        service.indexPhotos(21L, List.of(1L), 1L, false, true);
+        var detailedTask = new AiTask();
+        detailedTask.setId(23L);
+        detailedTask.setType(AiTask.TaskType.INDEX);
+        when(tasks.findById(23L)).thenReturn(Optional.of(detailedTask));
+        service.indexPhotos(23L, List.of(1L), 1L, false, true);
         verify(writer).saveDetailedCaption(1L, detailed.getCaption());
         verify(writer, times(1)).saveCaption(1L, advanced.getCaption());
-        assertThat(task.getStatus()).isEqualTo(AiTask.TaskStatus.COMPLETED);
+        assertThat(detailedTask.getStatus()).isEqualTo(AiTask.TaskStatus.COMPLETED);
     }
 
     @Test
@@ -391,6 +399,117 @@ class PhotoIndexingServiceTest {
         assertThat(task.getProgress()).isEqualTo(100);
         verify(tasks, times(3)).pendingPhotoIds(eq(7L), anyLong(),
                 argThat(page -> page.getPageSize() == 100 && page.getOffset() == 0));
+    }
+
+    @Test
+    void resumesTheSameBatchUsingSavedProgressAndRequestingAccount() throws Exception {
+        var client = mock(AiServiceClient.class);
+        var photos = mock(PhotoRepository.class);
+        var tasks = mock(AiTaskRepository.class);
+        var settings = mock(SettingService.class);
+        var storage = mock(LocalStorageService.class);
+        var writer = mock(IndexResultService.class);
+        var mapper = new ObjectMapper();
+        var service = new PhotoIndexingService(client, photos, tasks, mock(ProgressWebSocketHandler.class),
+                storage, settings, writer, mapper);
+        var task = new AiTask();
+        task.setId(27L);
+        task.setType(AiTask.TaskType.INDEX);
+        task.setStatus(AiTask.TaskStatus.RUNNING);
+        task.setPhotoIdsJson("[]");
+        task.setIndexUserId(4L);
+        task.setIndexPlanJson(mapper.writeValueAsString(new PhotoIndexingService.IndexPlan(
+                90, 3, false, false, false, false, false, false, false, false, false, false, true)));
+        when(tasks.findById(27L)).thenReturn(Optional.of(task));
+        var counts = mock(AiTaskRepository.IndexCounts.class);
+        when(counts.getPlanned()).thenReturn(3L);
+        when(counts.getSucceeded()).thenReturn(1L);
+        when(counts.getFailed()).thenReturn(1L);
+        when(tasks.indexCounts(27L)).thenReturn(counts);
+        var oldFailure = mock(AiTaskRepository.PhotoResult.class);
+        when(oldFailure.getPhotoId()).thenReturn(51L);
+        when(oldFailure.getErrorsJson()).thenReturn("{\"gemma_caption\":\"old error\"}");
+        when(tasks.findPhotoResults(eq(27L), eq("FAILED"), any()))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(oldFailure)));
+        when(tasks.pendingPhotoIds(eq(27L), eq(0L), any())).thenReturn(List.of(61L));
+        var photo = new Photo();
+        photo.setFilePath("queued.jpg");
+        photo.setOriginalFilename("queued.jpg");
+        when(photos.findById(61L)).thenReturn(Optional.of(photo));
+        var models = new AiServiceClient.ModelOverview();
+        models.setModels(List.of(state("gemma_caption")));
+        when(client.modelStatus()).thenReturn(models);
+        byte[] data = {1};
+        when(storage.downloadBytes("queued.jpg")).thenReturn(data);
+        var response = new AiServiceClient.CaptionResponse();
+        response.setCaption("新结果");
+        when(settings.getSetting(4L, "ai_gemma_caption_prompt")).thenReturn("账户指令");
+        when(client.gemmaCaption(data, "queued.jpg", "账户指令")).thenReturn(response);
+
+        service.resumeInterruptedTask(27L);
+
+        verify(tasks).requeueInterruptedPhoto(27L);
+        verify(photos).findById(61L);
+        verifyNoMoreInteractions(photos);
+        verify(writer).saveGemmaCaption(61L, "新结果");
+        var result = mapper.readTree(task.getResultJson());
+        assertThat(result.path("succeeded").asInt()).isEqualTo(2);
+        assertThat(result.path("failed").asInt()).isEqualTo(1);
+        assertThat(result.path("failures").get(0).path("photoId").asLong()).isEqualTo(51);
+        assertThat(task.getStatus()).isEqualTo(AiTask.TaskStatus.FAILED);
+    }
+
+    @Test
+    void shutdownLeavesTheRunningPhotoAvailableForRecovery() throws Exception {
+        var client = mock(AiServiceClient.class);
+        var photos = mock(PhotoRepository.class);
+        var tasks = mock(AiTaskRepository.class);
+        var storage = mock(LocalStorageService.class);
+        var service = new PhotoIndexingService(client, photos, tasks, mock(ProgressWebSocketHandler.class),
+                storage, mock(SettingService.class), mock(IndexResultService.class), new ObjectMapper());
+        var models = new AiServiceClient.ModelOverview();
+        models.setModels(List.of(state("clip")));
+        when(client.modelStatus()).thenReturn(models);
+        var task = new AiTask();
+        task.setId(28L);
+        task.setType(AiTask.TaskType.INDEX);
+        when(tasks.findById(28L)).thenReturn(Optional.of(task));
+        var photo = new Photo();
+        photo.setFilePath("active.jpg");
+        when(photos.findById(1L)).thenReturn(Optional.of(photo));
+        when(storage.downloadBytes("active.jpg")).thenAnswer(invocation -> {
+            service.prepareForShutdown();
+            return new byte[]{1};
+        });
+
+        service.indexPhotos(28L, List.of(1L));
+
+        assertThat(task.getStatus()).isEqualTo(AiTask.TaskStatus.RUNNING);
+        assertThat(task.getFinishedAt()).isNull();
+        verify(tasks).savePhotoResult(28L, 1L, "RUNNING", null, null);
+        verify(tasks, times(1)).savePhotoResult(anyLong(), anyLong(), anyString(), nullable(String.class), nullable(String.class));
+        assertThat(service.isTaskActive(28L)).isFalse();
+    }
+
+    @Test
+    void leavesPausedAndStoppedTasksUntouchedOnRecovery() {
+        var tasks = mock(AiTaskRepository.class);
+        var service = new PhotoIndexingService(mock(AiServiceClient.class), mock(PhotoRepository.class), tasks,
+                mock(ProgressWebSocketHandler.class), mock(LocalStorageService.class), mock(SettingService.class),
+                mock(IndexResultService.class), new ObjectMapper());
+        var task = new AiTask();
+        task.setId(29L);
+        task.setType(AiTask.TaskType.INDEX);
+        when(tasks.findById(29L)).thenReturn(Optional.of(task));
+
+        task.setStatus(AiTask.TaskStatus.PAUSED);
+        service.resumeInterruptedTask(29L);
+        assertThat(task.getStatus()).isEqualTo(AiTask.TaskStatus.PAUSED);
+        task.setStatus(AiTask.TaskStatus.STOPPED);
+        service.resumeInterruptedTask(29L);
+        assertThat(task.getStatus()).isEqualTo(AiTask.TaskStatus.STOPPED);
+        verify(tasks, never()).requeueInterruptedPhoto(anyLong());
+        verify(tasks, never()).save(any());
     }
 
     private AiServiceClient.ModelState state(String name) {

@@ -530,6 +530,11 @@ deploy_release() {
     record_previous_images
     backup_database
     stop_legacy_containers
+    # Stop the indexing worker before Compose can replace its AI dependency.
+    if [[ -n "$(container_image aiphoto-backend)" ]]; then
+        echo "正在停止旧后端，保留可恢复的 AI 索引任务。"
+        docker stop --time 20 aiphoto-backend
+    fi
     if gpu_enabled; then
         echo "AI 服务将使用 NVIDIA GPU 模式。"
     else

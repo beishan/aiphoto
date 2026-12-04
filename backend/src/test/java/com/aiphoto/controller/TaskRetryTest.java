@@ -19,6 +19,17 @@ import org.springframework.security.core.Authentication;
 
 class TaskRetryTest {
     @Test
+    void resumeSchedulesRecoveredPausedTaskOnlyWhenItHasNoWorker() {
+        var indexing = mock(PhotoIndexingService.class);
+        var controller = new TaskController(mock(AiTaskRepository.class), indexing, mock(UserRepository.class),
+                mock(PhotoRepository.class), new ObjectMapper());
+        when(indexing.isTaskActive(9L)).thenReturn(false, true);
+        controller.control(9L, new TaskController.TaskControl("resume"));
+        controller.control(9L, new TaskController.TaskControl("resume"));
+        verify(indexing, times(1)).resumeInterruptedTask(9L);
+    }
+
+    @Test
     void retryRetainsPendingIndexStagesIncludingTranslation() throws Exception {
         var tasks = mock(AiTaskRepository.class);
         var indexing = mock(PhotoIndexingService.class);

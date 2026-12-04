@@ -312,8 +312,10 @@ public class PhotoController {
         aiTask.setType(AiTask.TaskType.INDEX);
         aiTask.setPhotoIdsJson("[]");
         aiTask.setRequestJson(writeIndexRequest(new IndexSelectedRequest(null, advancedCaption, detailedCaption, stages, stages == null ? models : null)));
+        Long userId = getUserId(authentication);
+        aiTask.setIndexUserId(userId);
         var pendingTask = photoIndexingService.preparePendingTask(aiTask, plan);
-        photoIndexingService.indexPendingPhotos(pendingTask.id(), plan, pendingTask.count(), getUserId(authentication));
+        photoIndexingService.indexPendingPhotos(pendingTask.id(), plan, pendingTask.count(), userId);
 
         return ResponseEntity.ok(Map.of("taskId", pendingTask.id(), "count", pendingTask.count()));
     }
@@ -340,6 +342,7 @@ public class PhotoController {
         AiTask task = new AiTask();
         task.setType(AiTask.TaskType.INDEX);
         task.setPhotoIdsJson(ids.toString());
+        task.setIndexUserId(userId);
         task.setRequestJson(writeIndexRequest(request));
         task = aiTaskRepository.save(task);
         if (request.stages() != null) {

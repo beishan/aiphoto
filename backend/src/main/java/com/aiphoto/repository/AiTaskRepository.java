@@ -14,7 +14,7 @@ import java.util.List;
 public interface AiTaskRepository extends JpaRepository<AiTask, Long> {
     List<AiTask> findByStatus(AiTask.TaskStatus status);
     List<AiTask> findByType(AiTask.TaskType type);
-    List<AiTask> findByStatusIn(List<AiTask.TaskStatus> statuses);
+    List<AiTask> findByTypeAndStatusInOrderByIdAsc(AiTask.TaskType type, List<AiTask.TaskStatus> statuses);
     Page<AiTask> findAllByOrderByCreatedAtDesc(Pageable pageable);
     Page<AiTask> findByStatusInOrderByCreatedAtDescIdDesc(List<AiTask.TaskStatus> statuses, Pageable pageable);
     Page<AiTask> findAllByOrderByCreatedAtDescIdDesc(Pageable pageable);
@@ -47,6 +47,27 @@ public interface AiTaskRepository extends JpaRepository<AiTask, Long> {
             ORDER BY photo_id
             """, nativeQuery = true)
     List<Long> pendingPhotoIds(@Param("taskId") Long taskId, @Param("afterId") long afterId, Pageable pageable);
+
+    @Transactional
+    @Modifying
+    @Query(value = """
+            UPDATE ai_task_photo_results SET status = 'PENDING'
+            WHERE task_id = :taskId AND status = 'RUNNING'
+            """, nativeQuery = true)
+    void requeueInterruptedPhoto(@Param("taskId") Long taskId);
+
+    interface IndexCounts {
+        long getPlanned();
+        long getSucceeded();
+        long getFailed();
+    }
+
+    @Query(value = """
+            SELECT COUNT(*) AS planned, COUNT(*) FILTER (WHERE status = 'COMPLETED') AS succeeded,
+                   COUNT(*) FILTER (WHERE status = 'FAILED') AS failed
+            FROM ai_task_photo_results WHERE task_id = :taskId
+            """, nativeQuery = true)
+    IndexCounts indexCounts(@Param("taskId") Long taskId);
 
     interface PhotoResult {
         Long getPhotoId();
