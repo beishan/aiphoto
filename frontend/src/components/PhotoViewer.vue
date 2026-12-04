@@ -15,6 +15,7 @@ const props = defineProps<{
   show: boolean
   photos: Photo[]
   initialIndex: number
+  mediaVisibility?: 'show' | 'hide'
 }>()
 
 const emit = defineEmits<{
@@ -36,6 +37,7 @@ const creatingAlbum = ref(false)
 const newAlbumName = ref('')
 const showCreateAlbum = ref(false)
 
+const hideViewerMedia = computed(() => props.mediaVisibility ? props.mediaVisibility === 'hide' : hideImages.value)
 const currentPhoto = computed(() => props.photos[currentIndex.value])
 const previewCaption = ref<string | null>(null)
 const previewBaseCaption = ref<string | null>(null)
@@ -617,15 +619,15 @@ onUnmounted(() => {
 
               <div class="viewer-image-wrapper">
                 <video
-                  v-if="isVideo && currentPhoto && (!hideImages || currentPhoto.originalUrl)"
-                  :src="currentPhoto.originalUrl || (hideImages ? '' : currentPhoto.thumbnailUrl || '')"
+                  v-if="isVideo && currentPhoto && (!hideViewerMedia || currentPhoto.originalUrl)"
+                  :src="currentPhoto.originalUrl || (hideViewerMedia ? '' : currentPhoto.thumbnailUrl || '')"
                   class="viewer-video"
                   controls
                   autoplay
                   playsinline
                   preload="auto"
                 />
-                <span v-else-if="currentPhoto && hideImages" class="image-placeholder">图片已隐藏</span>
+                <span v-else-if="currentPhoto && hideViewerMedia" class="image-placeholder">图片已隐藏</span>
                 <img v-else-if="currentPhoto" ref="imageElement" :key="currentPhoto.id" :style="imageTransform" :draggable="false" @dragstart.prevent @load="clampImagePosition" @pointerdown="startImageDrag" @pointermove="moveImage" @pointerup="stopImageDrag" @pointercancel="stopImageDrag" @lostpointercapture="stopImageDrag" :src="currentPhoto.originalUrl || currentPhoto.thumbnailUrl || '/placeholder.png'" class="viewer-img" />
               </div>
 

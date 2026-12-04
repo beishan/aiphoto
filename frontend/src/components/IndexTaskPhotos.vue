@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { settingApi } from '@/api/settingApi'
 import { taskApi, type TaskPhotoFilter, type TaskPhotoResult, type TaskPhotoStatus } from '@/api/taskApi'
 import { photoApi } from '@/api/photoApi'
 import { hideImages } from '@/composables/imageVisibility'
@@ -7,6 +9,44 @@ import type { Photo, PhotoDetail } from '@/types'
 import PhotoViewer from './PhotoViewer.vue'
 
 const props = defineProps<{ taskId: number; revision: number; planned?: number; running: boolean; visible: boolean }>()
+const imagePreferenceKey = 'ai_task_show_images'
+const imagePreference = ref<boolean | null>(null)
+const imagePreferenceLoading = ref(true)
+const imagePreferenceError = ref(false)
+const imagePreferenceSaving = ref(false)
+const taskImagesVisible = computed(() => !imagePreferenceLoading.value && (imagePreference.value ?? !hideImages.value))
+
+async function loadImagePreference() {
+  imagePreferenceLoading.value = true
+  imagePreferenceError.value = false
+  try {
+    const { data } = await settingApi.getAll()
+    const saved = data[imagePreferenceKey]
+    imagePreference.value = saved === 'true' ? true : saved === 'false' ? false : null
+  } catch {
+    imagePreferenceError.value = true
+  } finally {
+    imagePreferenceLoading.value = false
+  }
+}
+
+async function saveImagePreference(value: string | number | boolean) {
+  if (typeof value !== 'boolean' || imagePreferenceSaving.value) return
+  imagePreferenceSaving.value = true
+  try {
+    await settingApi.update({ [imagePreferenceKey]: String(value) })
+    imagePreference.value = value
+    imagePreferenceError.value = false
+    if (!value) viewer.value = false
+  } catch {
+    ElMessage.error('保存任务图片显示设置失败，请重试')
+  } finally {
+    imagePreferenceSaving.value = false
+  }
+}
+
+onMounted(loadImagePreference)
+
 const pageSizes = [6, 12, 24, 48]
 const pageSize = ref(pageSizes[0])
 const photoStatus: Record<TaskPhotoStatus, string> = {
@@ -104,11 +144,11 @@ watch([page, filter, pageSize, () => props.revision, reload, () => props.visible
   }
 }, { immediate: true })
 
-watch([() => entries.value.map(entry => entry.photoId).join(','), hideImages], async ([ids, hidden], _old, onCleanup) => {
+watch([() => entries.value.map(entry => entry.photoId).join(','), taskImagesVisible], async ([ids, imagesVisible], _old, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
   thumbnails.value = {}
-  if (!ids || hidden) return
+  if (!ids || !imagesVisible) return
   const photoIds = ids.split(',').map(Number)
   for (let offset = 0; active && offset < photoIds.length; offset += 8) {
     const results = await Promise.allSettled(photoIds.slice(offset, offset + 8).map(id => photoApi.get(id)))
@@ -157,13 +197,19 @@ function filename(entry: TaskPhotoResult) {
           <el-option v-for="option in filters" :key="option.value" :label="option.label" :value="option.value" />
         </el-select>
       </header>
+      <div class="photo-display-control">
+        <span>显示任务图片</span>
+        <el-switch aria-label="显示任务图片" :model-value="taskImagesVisible"
+          :loading="imagePreferenceLoading || imagePreferenceSaving" @change="saveImagePreference" />
+      </div>
+      <el-button v-if="imagePreferenceError" link type="primary" @click="loadImagePreference">重新读取图片设置</el-button>
       <div v-loading="listLoading" class="photo-entries">
         <button v-for="entry in entries" :key="entry.photoId" type="button" class="photo-entry"
           :class="{ selected: entry.photoId === selectedId }" :aria-pressed="entry.photoId === selectedId"
           @click="selectedId = entry.photoId">
-          <img v-if="!hideImages && thumbnails[entry.photoId]?.thumbnailUrl"
+          <img v-if="taskImagesVisible && thumbnails[entry.photoId]?.thumbnailUrl"
             :src="thumbnails[entry.photoId].thumbnailUrl!" loading="lazy" alt="">
-          <span v-else class="photo-placeholder">{{ hideImages ? '已隐藏' : '照片' }}</span>
+          <span v-else class="photo-placeholder">{{ taskImagesVisible ? '照片' : '已隐藏' }}</span>
           <span class="photo-name" :title="filename(entry)">{{ filename(entry) }}</span>
           <el-tag size="small" :type="statusType(entry.status)">{{ photoStatus[entry.status] }}</el-tag>
         </button>
@@ -194,7 +240,7 @@ function filename(entry: TaskPhotoResult) {
           <h3>{{ filename(selected) }}</h3>
           <el-tag :type="statusType(selected.status)">{{ photoStatus[selected.status] }}</el-tag>
         </header>
-        <button v-if="!hideImages && photo && (photo.thumbnailUrl || photo.originalUrl)" type="button"
+        <button v-if="taskImagesVisible && photo && (photo.thumbnailUrl || photo.originalUrl)" type="button"
           class="photo-preview" aria-label="打开照片预览" @click="viewer = true">
           <img :src="(photo.thumbnailUrl || photo.originalUrl)!" alt="">
         </button>
@@ -239,7 +285,7 @@ function filename(entry: TaskPhotoResult) {
       </template>
       <p v-else class="photo-message">选择一张照片查看识别结果。</p>
     </section>
-    <PhotoViewer v-if="viewer && previewPhotos.length" v-model:show="viewer" :photos="previewPhotos" :initial-index="0" />
+    <PhotoViewer v-if="taskImagesVisible && viewer && previewPhotos.length" v-model:show="viewer" :photos="previewPhotos" :initial-index="0" media-visibility="show" />
   </div>
 </template>
 
@@ -249,6 +295,7 @@ function filename(entry: TaskPhotoResult) {
 .task-photo-list { align-self: start; background: var(--bg-tertiary); }
 .photo-pane-header, .photo-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .photo-pane-header h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.photo-display-control { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 13px; }
 .photo-filter { width: 120px; flex-shrink: 0; }
 .photo-entries { display: grid; gap: 5px; margin: 12px 0; min-height: 48px; max-height: 380px; overflow-y: auto; }
 .photo-entry { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; text-align: left; gap: 8px; padding: 6px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text-primary); cursor: pointer; }
