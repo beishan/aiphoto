@@ -3175,7 +3175,10 @@ const systemStorageFolders = computed(() => [
   margin-bottom: 16px;
 }
 :global(.index-task-dialog .el-dialog__body) { flex: 1 1 auto; }
-.index-result { display: grid; gap: 18px; padding: 2px 4px 8px; color: var(--text-primary); }
+.index-result { display: grid; height: 100%; grid-template-rows: auto minmax(0, 1fr) auto; gap: 18px; padding: 2px 4px 8px; color: var(--text-primary); }
+@media (max-width: 700px), (max-height: 530px) {
+  .index-result { height: auto; grid-template-rows: auto; }
+}
 .index-summary { padding: 16px; border-radius: 12px; background: var(--bg-tertiary); }
 .index-summary-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 .index-summary-heading strong { font-size: 15px; }

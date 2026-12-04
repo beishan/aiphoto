@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
 import { settingApi } from '@/api/settingApi'
 import { taskApi, type TaskPhotoFilter, type TaskPhotoResult, type TaskPhotoStatus } from '@/api/taskApi'
@@ -59,7 +60,16 @@ async function saveImagePreference(pane: ImagePane, value: string | number | boo
 onMounted(loadImagePreference)
 
 const pageSizes = [6, 12, 24, 48]
-const pageSize = ref(pageSizes[0])
+const pageSizeMode = ref<number | 'auto'>('auto')
+const photoList = ref<HTMLElement | null>(null)
+const visibleListHeight = ref(0)
+useResizeObserver(photoList, ([entry]) => { visibleListHeight.value = entry.contentRect.height })
+const autoPageSize = computed(() => {
+  if (!visibleListHeight.value) return pageSizes[0]
+  // Each row is 52px high with a 5px gap between rows.
+  return Math.max(1, Math.min(48, Math.floor((visibleListHeight.value + 5) / 57)))
+})
+const pageSize = computed(() => pageSizeMode.value === 'auto' ? autoPageSize.value : pageSizeMode.value)
 const photoStatus: Record<TaskPhotoStatus, string> = {
   PENDING: '未处理', RUNNING: '处理中', COMPLETED: '已完成',
   FAILED: '失败', STOPPED: '已停止', UNKNOWN: '状态未记录',
@@ -125,10 +135,17 @@ function updateFilter(value: TaskPhotoFilter) {
   page.value = 1
 }
 
-function updatePageSize(size: number) {
-  pageSize.value = size
+function updatePageSize(size: number | 'auto') {
+  pageSizeMode.value = size
   page.value = 1
 }
+
+watch(autoPageSize, (size, previousSize) => {
+  if (pageSizeMode.value !== 'auto') return
+  const selectedOffset = entries.value.findIndex(entry => entry.photoId === selectedId.value)
+  const anchor = (page.value - 1) * previousSize + Math.max(0, selectedOffset)
+  page.value = Math.floor(anchor / size) + 1
+})
 
 watch([page, filter, pageSize, () => props.revision, reload, () => props.visible], async ([currentPage, status, size, , , visible], previous, onCleanup) => {
   if (!visible) return
@@ -214,7 +231,7 @@ function filename(entry: TaskPhotoResult) {
           :loading="imagePreferenceLoading || imagePreferenceSaving.list" @change="saveImagePreference('list', $event)" />
       </div>
       <el-button v-if="imagePreferenceError" link type="primary" :disabled="imagePreferenceSaving.list || imagePreferenceSaving.detail" @click="loadImagePreference">重新读取图片设置</el-button>
-      <div v-loading="listLoading" class="photo-entries">
+      <div ref="photoList" v-loading="listLoading" class="photo-entries">
         <button v-for="entry in entries" :key="entry.photoId" type="button" class="photo-entry"
           :class="{ selected: entry.photoId === selectedId }" :aria-pressed="entry.photoId === selectedId"
           @click="selectedId = entry.photoId">
@@ -235,7 +252,8 @@ function filename(entry: TaskPhotoResult) {
         <el-button size="small" :disabled="listLoading || page >= pages" @click="page++">下一页</el-button>
       </nav>
       <div class="photo-page-options">
-        <el-select size="small" :model-value="pageSize" aria-label="每页照片数" class="photo-page-size" @change="updatePageSize">
+        <el-select size="small" :model-value="pageSizeMode" aria-label="每页照片数" class="photo-page-size" @change="updatePageSize">
+          <el-option value="auto" :label="`自动 · ${autoPageSize} 张`" />
           <el-option v-for="size in pageSizes" :key="size" :label="`每页 ${size} 张`" :value="size" />
         </el-select>
         <span>共 {{ total }} 张</span>
@@ -306,15 +324,17 @@ function filename(entry: TaskPhotoResult) {
 </template>
 
 <style scoped>
-.task-photo-layout { display: grid; grid-template-columns: minmax(270px, 34%) minmax(0, 1fr); gap: 16px; }
+.task-photo-layout { display: grid; grid-template-columns: minmax(270px, 34%) minmax(0, 1fr); min-height: 0; gap: 16px; }
 .task-photo-list, .task-photo-detail { min-width: 0; padding: 14px; border: 1px solid var(--separator); border-radius: 12px; }
-.task-photo-list { align-self: start; background: var(--bg-tertiary); }
+.task-photo-list { display: flex; flex-direction: column; min-height: 0; background: var(--bg-tertiary); }
+.task-photo-list > :not(.photo-entries) { flex-shrink: 0; }
+.task-photo-detail { min-height: 0; overflow-y: auto; }
 .photo-pane-header, .photo-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .photo-pane-header h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
 .photo-display-control { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 13px; }
 .photo-filter { width: 120px; flex-shrink: 0; }
-.photo-entries { display: grid; gap: 5px; margin: 12px 0; min-height: 48px; max-height: clamp(180px, 50dvh, 900px); overflow-y: auto; }
-.photo-entry { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; text-align: left; gap: 8px; padding: 6px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text-primary); cursor: pointer; }
+.photo-entries { flex: 1 1 auto; display: grid; align-content: start; gap: 5px; margin: 12px 0; min-height: 52px; overflow-y: auto; }
+.photo-entry { display: grid; min-height: 52px; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; text-align: left; gap: 8px; padding: 6px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text-primary); cursor: pointer; }
 .photo-entry:is(:hover, :focus-visible, .selected) { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 .photo-entry img, .photo-placeholder { width: 52px; height: 38px; object-fit: cover; border-radius: 5px; }
 .photo-placeholder { display: grid; place-items: center; background: var(--bg-secondary); color: var(--text-secondary); font-size: 11px; }
@@ -352,5 +372,11 @@ function filename(entry: TaskPhotoResult) {
 .caption-text { margin: 8px 0; line-height: 1.6; }
 .photo-errors { color: var(--el-color-danger); }
 .photo-errors dd { margin: 3px 0 8px; }
-@media (max-width: 700px) { .task-photo-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) {
+  .task-photo-layout { grid-template-columns: minmax(0, 1fr); }
+  .task-photo-detail { overflow: visible; }
+}
+@media (max-width: 700px), (max-height: 530px) {
+  .photo-entries { flex: none; height: clamp(180px, 36dvh, 420px); }
+}
 </style>
