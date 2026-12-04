@@ -87,7 +87,7 @@ Jenkins 构建参数中的同名值覆盖。
 - Script Path：`Jenkinsfile`
 - SSH Credentials：选择已可读取该 GitHub 仓库的凭据
 
-Pipeline 中可在每次“Build with Parameters”时填写：
+在 Jenkins 任务设置里启用「此构建是参数化的」，按下表配置需要的参数。已有任务参数可以继续使用。建议同时启用「禁止并发构建」，并按需设置构建记录保留数量。
 
 | 参数 | 用途 |
 |---|---|
@@ -98,9 +98,11 @@ Pipeline 中可在每次“Build with Parameters”时填写：
 | `STORAGE_POOL_MAPPINGS` | 可选。每行一个 `别名=/NAS/绝对路径`，留空沿用上一次成功保存的映射 |
 | `FRONTEND_PORT` | 前端对外端口 |
 | `BACKEND_PORT` | 后端对外端口 |
-| `ENABLE_GPU` | 是否申请 NVIDIA GPU；未安装 Container Toolkit 时不要勾选 |
+| `ENABLE_GPU` | 布尔参数。是否申请 NVIDIA GPU；未安装 Container Toolkit 时不要勾选 |
+| `SKIP_TESTS` | 布尔参数。默认关闭，开启时跳过后端测试 |
 
-这些参数会覆盖凭据文件中的同名值。三个目录必须是 Docker 宿主机上
+存储和 GPU 构建参数可覆盖凭据文件中的同名值。GPU 的常用默认值可在任务设置或凭据文件中配置。
+未设置 NAS 地址和端口参数时，流水线使用 `192.168.31.155`、`8391` 和 `8392` 进行局域网健康检查。三个目录必须是 Docker 宿主机上
 已存在的安全绝对路径；模型的 `chinese-clip`、`insightface/models`、
 `ultralytics` 等子目录仍位于 `AI_MODELS_PATH` 之下。
 
@@ -144,8 +146,7 @@ disk2=/vol2/1000/aiphoto-pool
 
 别名由英文字母、数字、下划线和短横线组成。目录必须在 Docker 宿主机上已存在。
 部署会把所有映射挂载到后端和 AI 服务。发布通过健康检查后，Jenkins 将实际映射保存到 NAS
-的 `aiphoto-deploy-state` Docker 卷，并把实际映射写成 Jenkins 参数默认值。
-下次打开「带参数构建」会预填上一次成功发版的映射，清空也可以从 NAS 恢复。
+的 `aiphoto-deploy-state` Docker 卷。下次发版时，`STORAGE_POOL_MAPPINGS` 留空即可自动沿用 NAS 上保存的映射。
 首次使用保存功能时，留空也可以从正在使用的旧容器读取映射并保存。
 要增加映射时填写已有和新增的完整列表。生产凭据中的旧 `STORAGE_POOL_PATH` 仍可继续使用。
 直接使用根目录 Compose、只需要单个存储池时，仍可在 `.env` 设置 `STORAGE_POOL_PATH`，并使用：

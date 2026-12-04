@@ -1,21 +1,3 @@
-def configureReleaseParameters(String storageMappings, boolean enableGpu) {
-    properties([
-        disableConcurrentBuilds(),
-        buildDiscarder(logRotator(numToKeepStr: '20')),
-        parameters([
-            string(name: 'NAS_HOST', defaultValue: '192.168.31.155', description: '飞牛 NAS 局域网 IP 或域名'),
-            string(name: 'PHOTO_LIBRARY_PATH', defaultValue: '/vol2/1000/aiphotoslib', description: 'NAS 宿主机照片库绝对路径（必须已存在）'),
-            string(name: 'AI_MODELS_PATH', defaultValue: '/vol1/1000/aiphotos/models', description: 'NAS 宿主机 AI 模型根目录绝对路径（必须已存在）'),
-            string(name: 'STORAGE_DATA_PATH', defaultValue: '/vol1/1000/aiphotos/storage', description: 'NAS 宿主机上传照片和缩略图存储目录（必须已存在）'),
-            text(name: 'STORAGE_POOL_MAPPINGS', defaultValue: storageMappings, description: '每行填写 别名=/NAS/绝对路径。发版成功后，下次自动填入。'),
-            string(name: 'FRONTEND_PORT', defaultValue: '8391', description: '前端对外端口'),
-            string(name: 'BACKEND_PORT', defaultValue: '8392', description: '后端对外端口'),
-            booleanParam(name: 'ENABLE_GPU', defaultValue: enableGpu, description: '启用 GPU 加速。发版成功后记住本次选择。'),
-            booleanParam(name: 'SKIP_TESTS', defaultValue: false, description: '紧急部署时跳过后端测试'),
-        ]),
-    ])
-}
-
 timeout(time: 120, unit: 'MINUTES') {
     node {
         timestamps {
@@ -29,20 +11,13 @@ timeout(time: 120, unit: 'MINUTES') {
                 boolean buildCompleted = false
                 try {
                     stage('Checkout') {
-                        echo '执行节点已就绪，正在初始化发版参数。'
-                        if (!params.containsKey('STORAGE_POOL_MAPPINGS') || !params.containsKey('ENABLE_GPU')) {
-                            configureReleaseParameters(params.STORAGE_POOL_MAPPINGS ?: '', params.ENABLE_GPU == true)
-                        }
                         echo '正在从 GitHub 拉取 main 分支。'
                         git branch: 'main', url: 'git@github.com:beishan/aiphoto.git'
-                        // 首次构建入队时，任务可能还没有参数默认值。
-                        if (env.NAS_HOST == null) env.NAS_HOST = params.NAS_HOST
-                        if (env.PHOTO_LIBRARY_PATH == null) env.PHOTO_LIBRARY_PATH = params.PHOTO_LIBRARY_PATH
-                        if (env.AI_MODELS_PATH == null) env.AI_MODELS_PATH = params.AI_MODELS_PATH
-                        if (env.STORAGE_DATA_PATH == null) env.STORAGE_DATA_PATH = params.STORAGE_DATA_PATH
-                        if (env.FRONTEND_PORT == null) env.FRONTEND_PORT = params.FRONTEND_PORT
-                        if (env.BACKEND_PORT == null) env.BACKEND_PORT = params.BACKEND_PORT
-                        if (env.ENABLE_GPU == null) env.ENABLE_GPU = params.ENABLE_GPU ? 'true' : 'false'
+                        // Existing job parameters arrive as environment variables. Keep LAN defaults
+                        // for jobs without parameters and let deploy.sh read storage and GPU defaults.
+                        env.NAS_HOST = env.NAS_HOST ?: '192.168.31.155'
+                        env.FRONTEND_PORT = env.FRONTEND_PORT ?: '8391'
+                        env.BACKEND_PORT = env.BACKEND_PORT ?: '8392'
                         def appVersion = readFile('VERSION').trim()
                         if (!(appVersion ==~ /\d+\.\d+\.\d+/)) {
                             error("VERSION 必须使用语义化版本号（例如 0.2.2），当前值：${appVersion}")
@@ -140,12 +115,11 @@ def runDeployment(String action) {
 }
 
 def finishRelease() {
-    stage('Save Release Defaults') {
+    stage('Save Storage Mappings') {
         catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE', catchInterruptions: false,
-                message: '部署和健康检查已通过，但存储映射或 Jenkins 参数默认值保存失败。') {
+                message: '部署和健康检查已通过，但 NAS 存储映射保存失败。') {
             withCredentials([file(credentialsId: env.PRODUCTION_ENV_CREDENTIAL_ID, variable: 'AIPHOTO_ENV_FILE')]) {
-                def mappings = sh(script: './scripts/deploy.sh save-storage-mappings "$AIPHOTO_ENV_FILE"', returnStdout: true)
-                configureReleaseParameters(mappings, params.ENABLE_GPU == true)
+                sh './scripts/deploy.sh save-storage-mappings "$AIPHOTO_ENV_FILE"'
             }
         }
     }
