@@ -3,6 +3,10 @@ package com.aiphoto.controller;
 import com.aiphoto.dto.PhotoDTO;
 import com.aiphoto.dto.TagDTO;
 import com.aiphoto.service.TagService;
+import com.aiphoto.service.TagTranslationService;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.security.access.prepost.PreAuthorize;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -16,12 +20,46 @@ import java.util.Map;
 public class TagController {
 
     private final TagService tagService;
+    private final TagTranslationService tagTranslationService;
 
     @GetMapping
     public ResponseEntity<List<TagDTO>> listTags(
             @RequestParam(required = false) String search,
             @RequestParam(required = false) String sortBy) {
         return ResponseEntity.ok(tagService.listTags(search, sortBy));
+    }
+
+    @GetMapping("/page")
+    public Page<TagDTO> listTagPage(@RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+        return tagService.loadTagPage(search, tagPage(page, size));
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/translation")
+    public Page<TagDTO> listEnglishTags(@RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "12") int size) {
+        return tagService.englishTagPage(tagPage(page, size));
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @PostMapping("/translation/{id}/preview")
+    public TagTranslationService.Preview translateTag(@PathVariable Long id) {
+        return tagTranslationService.preview(id);
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @PostMapping("/translation/apply")
+    public Map<String, Integer> applyTranslations(@RequestBody List<TagService.TranslationChange> changes) {
+        return Map.of("applied", tagService.applyTranslations(changes));
+    }
+
+    private PageRequest tagPage(int page, int size) {
+        if (page < 0 || size < 1 || size > 100) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "无效的标签分页参数");
+        }
+        return PageRequest.of(page, size);
     }
 
     @PostMapping

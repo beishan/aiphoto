@@ -97,13 +97,16 @@ public class IndexResultService {
             throw new IllegalArgumentException("AI 服务未返回目标标签");
         }
         Set<String> icons = new HashSet<>();
+        record NamedDetection(String name, AiServiceClient.ClassifyResponse.TagResult detection) {}
         var detections = response.getTags().stream()
                 .filter(detection -> detection.getName() != null && !detection.getName().isBlank())
-                .sorted(Comparator.comparing(detection -> localizedTagName(detection.getName())))
+                .map(detection -> new NamedDetection(localizedTagName(detection.getName()), detection))
+                .sorted(Comparator.comparing(NamedDetection::name))
                 .toList();
-        for (var detection : detections) {
+        for (var entry : detections) {
+            var detection = entry.detection();
             String rawName = detection.getName().strip();
-            String name = localizedTagName(rawName);
+            String name = entry.name();
             if (hasLegacyTagExclusion(photoId, name)) continue;
             String category = YoloCategories.category(rawName, detection.getCategory());
             tagRepository.createAiIfMissing(name);
@@ -265,9 +268,13 @@ public class IndexResultService {
         return alias != null && exclusions.hasLegacyAiExclusion(photoId, alias);
     }
 
-    private static String localizedTagName(String name) {
-        String localized = YoloCategories.chineseName(name);
-        return localized == null ? name.strip() : localized;
+    private String localizedTagName(String name) {
+        if (name.chars().noneMatch(character -> character >= 'A' && character <= 'Z'
+                || character >= 'a' && character <= 'z')) return name.strip();
+        return tagRepository.findByAlias(name).map(Tag::getName).orElseGet(() -> {
+            String localized = YoloCategories.chineseName(name);
+            return localized == null ? name.strip() : localized;
+        });
     }
 
     private JsonNode parseGemma(String caption) {

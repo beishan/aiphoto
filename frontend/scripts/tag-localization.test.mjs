@@ -12,7 +12,7 @@ test('AI tag merge preserves photo links, manual assignments, confidence and exc
   const db = new PGlite()
   try {
     await db.exec('CREATE TABLE photos (id bigint primary key, deleted_at timestamp)')
-    for (const table of ['tags', 'photo_tags', 'photo_tag_exclusions']) {
+    for (const table of ['tags', 'tag_aliases', 'photo_tags', 'photo_tag_exclusions']) {
       await db.exec(schema.match(new RegExp('CREATE TABLE IF NOT EXISTS ' + table + ' \\([\\s\\S]*?\\n\\);'))[0])
     }
     await db.exec(`
@@ -48,7 +48,15 @@ test('AI tag merge preserves photo links, manual assignments, confidence and exc
     await db.exec(`ALTER TABLE photos ADD COLUMN note text, ADD COLUMN ai_caption text, ADD COLUMN ocr_text text,
       ADD COLUMN ai_caption_zh text, ADD COLUMN detailed_caption text, ADD COLUMN detailed_caption_gemma text,
       ADD COLUMN base_caption_zh text, ADD COLUMN base_caption text`)
-    for (const [query, translated] of [['BED', '床'], ['床', null]]) {
+    await db.exec("INSERT INTO tag_aliases VALUES ('bunk bed', 20); INSERT INTO tags(id,name) VALUES (30,'Window seat'),(31,'人像')")
+    const tagMatch = repository.match(/String TAG_MATCH = """([\s\S]*?)""";/)[1]
+      .replaceAll(':search', '$1').replaceAll(':aliases', '$2')
+    const aliasRows = await db.query('SELECT t.name ' + tagMatch + ' LIMIT 10', ['BUNK', ''])
+    assert.deepEqual(aliasRows.rows.map(row => row.name), ['床'])
+    const englishNames = repository.match(/String ENGLISH_NAMES = """([\s\S]*?)""";/)[1]
+    const englishRows = await db.query('SELECT name ' + englishNames + ' ORDER BY lower(name) LIMIT 1')
+    assert.deepEqual(englishRows.rows.map(row => row.name), ['Window seat'])
+    for (const [query, translated] of [['BED', '床'], ['床', null], ['BUNK BED', null]]) {
       const { rows } = await db.query(keywordSql, [query, translated])
       assert.deepEqual(rows.map(row => row.id).sort(), [1, 2, 3, 6, 7])
     }

@@ -13,7 +13,9 @@ import com.aiphoto.repository.TagRepository;
 import com.aiphoto.storage.LocalStorageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,23 +37,8 @@ public class TagService {
     // ===== Tag CRUD =====
 
     public List<TagDTO> listTags(String search, String sortBy) {
-        List<Tag> tags;
-        if (search != null && !search.isBlank()) {
-            tags = new ArrayList<>(tagRepository.findByNameContainingIgnoreCase(search.strip()));
-            var aliases = YoloCategories.chineseNamesMatchingAlias(search);
-            if (!aliases.isEmpty()) {
-                var seen = tags.stream().map(Tag::getId).collect(Collectors.toSet());
-                tagRepository.findByNameIn(aliases).stream().filter(tag -> seen.add(tag.getId())).forEach(tags::add);
-            }
-        } else {
-            tags = tagRepository.findAllByOrderBySortOrderAscCreatedAtDesc();
-        }
-
-        List<TagDTO> dtos = tags.stream().map(t -> {
-            TagDTO dto = toDTO(t);
-            dto.setPhotoCount((int) tagRepository.countPhotosByTagId(t.getId()));
-            return dto;
-        }).collect(Collectors.toList());
+        List<TagDTO> dtos = loadTagPage(search, Pageable.unpaged()).getContent().stream()
+                .collect(Collectors.toCollection(ArrayList::new));
 
         // Sort
         if ("name".equals(sortBy)) {
@@ -61,6 +48,23 @@ public class TagService {
         }
 
         return dtos;
+    }
+
+    public Page<TagDTO> loadTagPage(String search, Pageable pageable) {
+        String term = search == null ? "" : search.strip();
+        var aliases = term.isEmpty() ? Set.<String>of() : YoloCategories.chineseNamesMatchingAlias(term);
+        return tagRepository.findMatchingPage(term, aliases.isEmpty() ? Set.of("") : aliases, pageable)
+                .map(this::withPhotoCount);
+    }
+
+    private TagDTO withPhotoCount(Tag tag) {
+        TagDTO dto = toDTO(tag);
+        dto.setPhotoCount((int) tagRepository.countPhotosByTagId(tag.getId()));
+        return dto;
+    }
+
+    public Page<TagDTO> englishTagPage(Pageable pageable) {
+        return tagRepository.findEnglishPage(pageable).map(this::withPhotoCount);
     }
 
     @Transactional
@@ -136,6 +140,7 @@ public class TagService {
             }
         }
 
+        tagRepository.moveAliases(sourceId, targetId);
         // Delete source tag
         photoTagRepository.deleteByTagId(sourceId);
         tagRepository.deleteById(sourceId);
@@ -171,24 +176,60 @@ public class TagService {
                 .sorted(Comparator.comparing(Tag::getId)).toList()) {
             String chinese = YoloCategories.chineseName(source.getName());
             if (source.getType() != Tag.TagType.AI || chinese == null) continue;
-            Tag target = tagRepository.findByName(chinese).orElse(null);
-            if (target == null) {
-                source.setName(chinese);
-                tagRepository.saveAndFlush(source);
-            } else {
-                tagRepository.lockLocalizationPhotos(source.getId(), target.getId());
-                if (target.getType() == Tag.TagType.AI && target.getCategory() == null && source.getCategory() != null) {
-                    target.setCategory(source.getCategory());
-                }
-                tagRepository.copyExclusions(source.getId(), target.getId());
-                tagRepository.mergeLocalizedLinks(source.getId(), target.getId());
-                tagRepository.removeExcludedAiLinks(target.getId());
-                tagRepository.delete(source);
-                tagRepository.flush();
-            }
+            applyChineseName(source, chinese);
             applied++;
         }
         return applied;
+    }
+
+    public record TranslationChange(Long id, String originalName, String chineseName) {}
+
+    @Transactional
+    public int applyTranslations(List<TranslationChange> changes) {
+        if (changes == null || changes.isEmpty() || changes.size() > 50 || changes.stream().anyMatch(change ->
+                change == null || change.id() == null || !TagTranslationService.isEnglish(change.originalName())
+                        || !TagTranslationService.isChinese(change.chineseName()))) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "请选择有效的英译中结果");
+        }
+        int applied = 0;
+        for (var change : changes.stream().sorted(Comparator.comparing(TranslationChange::id)).toList()) {
+            Tag source = tagRepository.findById(change.id()).orElse(null);
+            if (source == null || !source.getName().equals(change.originalName())) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.CONFLICT, "源标签已变更，请刷新后重新预览");
+            }
+            applyChineseName(source, change.chineseName().strip());
+            applied++;
+        }
+        return applied;
+    }
+
+    private void applyChineseName(Tag source, String chinese) {
+        String originalName = source.getName();
+        Tag target = tagRepository.findByName(chinese).orElse(null);
+        if (target == null) {
+            source.setName(chinese);
+            tagRepository.saveAndFlush(source);
+            tagRepository.saveAlias(originalName, source.getId());
+            return;
+        }
+        tagRepository.lockLocalizationPhotos(source.getId(), target.getId());
+        if (target.getType() != Tag.TagType.MANUAL && source.getType() == Tag.TagType.MANUAL) {
+            target.setType(Tag.TagType.MANUAL);
+            target.setColor(source.getColor());
+            target.setDescription(source.getDescription());
+            target.setSortOrder(source.getSortOrder());
+        } else if (target.getType() == Tag.TagType.AI && target.getCategory() == null && source.getCategory() != null) {
+            target.setCategory(source.getCategory());
+        }
+        tagRepository.copyExclusions(source.getId(), target.getId());
+        tagRepository.mergeLocalizedLinks(source.getId(), target.getId());
+        tagRepository.removeExcludedAiLinks(target.getId());
+        tagRepository.moveAliases(source.getId(), target.getId());
+        tagRepository.saveAlias(originalName, target.getId());
+        tagRepository.delete(source);
+        tagRepository.flush();
     }
 
     // ===== Photo-Tag Operations =====

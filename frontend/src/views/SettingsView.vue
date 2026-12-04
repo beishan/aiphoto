@@ -19,6 +19,8 @@ import CrawlerSettingsPanel from '@/components/CrawlerSettingsPanel.vue'
 import SystemMihomoNodesPanel from '@/components/SystemMihomoNodesPanel.vue'
 import StorageMigrationPanel from '@/components/StorageMigrationPanel.vue'
 import IndexTaskPhotos from '@/components/IndexTaskPhotos.vue'
+import TagTranslationDialog from '@/components/TagTranslationDialog.vue'
+import { useDebounceFn } from '@vueuse/core'
 import CaptionPromptTest from '@/components/CaptionPromptTest.vue'
 
 const settingStore = useSettingStore()
@@ -136,7 +138,6 @@ onMounted(async () => {
   // Load users, tags, folders
   await Promise.all([
     ...(isCurrentUserAdmin ? [loadUsers()] : []),
-    loadTags(),
     loadFolders(),
     loadModels(),
     loadStorageInfo(),
@@ -225,14 +226,57 @@ const editingTag = ref<Tag | null>(null)
 const showEditTagDialog = ref(false)
 const editTagData = ref({ name: '', color: '#0a84ff', description: '' })
 const tagSearchQuery = ref('')
+const tagPage = ref(1)
+const tagPageSize = ref(20)
+const tagTotal = ref(0)
+const tagLoading = ref(false)
+const showTagTranslation = ref(false)
+let tagLoadRequest = 0
 
 const presetColors = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00d4ff', '#007aff', '#af52de', '#ff2d55', '#8e8e93']
 
 async function loadTags() {
+  const request = ++tagLoadRequest
+  tagLoading.value = true
   try {
-    const { data } = await tagApi.list()
-    tags.value = data
-  } catch { /* ignore */ }
+    const { data } = await tagApi.page(tagPage.value - 1, tagPageSize.value, tagSearchQuery.value.trim())
+    if (request !== tagLoadRequest) return
+    tagTotal.value = data.totalElements
+    const lastPage = Math.max(1, data.totalPages)
+    if (tagPage.value > lastPage) {
+      tagPage.value = lastPage
+      await loadTags()
+      return
+    }
+    tags.value = data.content
+  } catch {
+    if (request === tagLoadRequest) message.error('加载标签失败')
+  } finally {
+    if (request === tagLoadRequest) tagLoading.value = false
+  }
+}
+
+const searchTags = useDebounceFn(() => {
+  if (activeSection.value !== 'tags') return
+  tagPage.value = 1
+  void loadTags()
+}, 250)
+watch(tagSearchQuery, searchTags)
+watch(activeSection, section => {
+  if (section === 'tags') void loadTags()
+})
+
+function changeTagPage(page: number) {
+  if (tagPage.value === page) return
+  tagPage.value = page
+  void loadTags()
+}
+
+function changeTagPageSize(size: number) {
+  if (tagPageSize.value === size) return
+  tagPageSize.value = size
+  tagPage.value = 1
+  void loadTags()
 }
 
 async function createTag() {
@@ -1561,22 +1605,30 @@ const systemStorageFolders = computed(() => [
         <!-- ====== 标签管理 ====== -->
         <div v-if="activeSection === 'tags'" class="content-panel">
           <div class="panel-header-row">
+            <el-button v-if="isCurrentUserAdmin" @click="showTagTranslation = true">英文标签翻译</el-button>
             <el-button type="primary" @click="showTagDialog = true">+ 新建标签</el-button>
           </div>
           <div class="panel-card">
             <el-input v-model="tagSearchQuery" class="tag-search-input" placeholder="搜索标签..." clearable />
-            <div v-for="t in tags.filter(tg => !tagSearchQuery || tg.name.toLowerCase().includes(tagSearchQuery.toLowerCase()))" :key="t.id" class="tag-row">
-              <div class="tag-color-dot" :style="{ background: t.color || '#0a84ff' }"></div>
-              <span class="tag-name">{{ t.name }}</span>
-              <span v-if="t.description" class="tag-desc-text">{{ t.description }}</span>
-              <span class="tag-photo-count">{{ t.photoCount }} 张</span>
-              <el-color-picker :model-value="t.color || '#0a84ff'" :predefine="presetColors" :aria-label="`设置标签 ${t.name} 的颜色`" @change="(color: string | null) => color && updateTagColor(t, color)" />
-              <el-button link class="ep-control action-link" @click="openEditTagDialog(t)">编辑</el-button>
-              <el-button link type="danger" class="ep-control action-link danger" @click="deleteTag(t.id, t.name, t.photoCount)">删除</el-button>
+            <div v-loading="tagLoading">
+              <div v-for="t in tags" :key="t.id" class="tag-row">
+                <div class="tag-color-dot" :style="{ background: t.color || '#0a84ff' }"></div>
+                <span class="tag-name">{{ t.name }}</span>
+                <span v-if="t.description" class="tag-desc-text">{{ t.description }}</span>
+                <span class="tag-photo-count">{{ t.photoCount }} 张</span>
+                <el-color-picker :model-value="t.color || '#0a84ff'" :predefine="presetColors" :aria-label="`设置标签 ${t.name} 的颜色`" @change="(color: string | null) => color && updateTagColor(t, color)" />
+                <el-button link class="ep-control action-link" @click="openEditTagDialog(t)">编辑</el-button>
+                <el-button link type="danger" class="ep-control action-link danger" @click="deleteTag(t.id, t.name, t.photoCount)">删除</el-button>
+              </div>
+              <div v-if="!tagLoading && tags.length === 0" class="empty-text">暂无匹配标签</div>
             </div>
-            <div v-if="tags.length === 0" class="empty-text">暂无标签</div>
+            <el-pagination class="tag-pagination" :current-page="tagPage" :page-size="tagPageSize" :total="tagTotal"
+              :page-sizes="[10, 20, 50, 100]" :pager-count="5" layout="total, sizes, prev, pager, next"
+              aria-label="标签管理分页" @current-change="changeTagPage" @size-change="changeTagPageSize" />
           </div>
         </div>
+
+        <TagTranslationDialog v-if="showTagTranslation" v-model="showTagTranslation" @applied="loadTags" />
 
         <!-- ====== 照片与视频 ====== -->
         <div v-if="activeSection === 'photos'" class="content-panel">
@@ -2953,6 +3005,8 @@ const systemStorageFolders = computed(() => [
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.tag-pagination { display: flex; justify-content: flex-end; flex-wrap: wrap; margin-top: 12px; }
 
 .tag-search-input {
   margin-bottom: 12px;

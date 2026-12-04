@@ -1,5 +1,6 @@
 import http from './http'
 import type { Tag, Photo } from '@/types'
+import { normalizePage, type SpringPage } from './pageResponse'
 
 export interface TagLocalizationPreview {
   id: number
@@ -9,9 +10,30 @@ export interface TagLocalizationPreview {
   merge: boolean
 }
 
+export type TagTranslation = Pick<TagLocalizationPreview, 'id' | 'originalName' | 'chineseName'>
+export type TagTranslationPreview = TagTranslation & { merge: boolean }
+
 export const tagApi = {
   list(search?: string, sortBy?: string) {
     return http.get<Tag[]>('/tags', { params: { search, sortBy } })
+  },
+
+  page(page = 0, size = 20, search?: string) {
+    return http.get<SpringPage<Tag>>('/tags/page', { params: { page, size, search } })
+      .then(response => ({ ...response, data: normalizePage(response.data) }))
+  },
+
+  englishPage(page = 0, size = 12) {
+    return http.get<SpringPage<Tag>>('/tags/translation', { params: { page, size } })
+      .then(response => ({ ...response, data: normalizePage(response.data) }))
+  },
+
+  previewTranslation(id: number) {
+    return http.post<TagTranslationPreview>(`/tags/translation/${id}/preview`)
+  },
+
+  applyTranslations(changes: TagTranslation[]) {
+    return http.post<{ applied: number }>('/tags/translation/apply', changes)
   },
 
   previewLocalization() {

@@ -9,6 +9,7 @@ import com.aiphoto.security.JwtAuthenticationFilter;
 import com.aiphoto.security.JwtService;
 import com.aiphoto.service.CategoryService;
 import com.aiphoto.service.TagService;
+import com.aiphoto.service.TagTranslationService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -26,11 +27,25 @@ class LabelPermissionsTest {
   @MockBean JwtService jwt;
   @MockBean UserDetailsService users;
   @MockBean TagService tags;
+  @MockBean TagTranslationService translations;
   @MockBean CategoryService categories;
   private void token(String role) {
     var user = User.withUsername(role).password("unused").roles(role).build();
     when(jwt.extractUsername(role)).thenReturn(role); when(users.loadUserByUsername(role)).thenReturn(user); when(jwt.isTokenValid(role, user)).thenReturn(true);
   }
+  @Test void translatingSharedTagsRequiresAdmin() throws Exception {
+    token("USER");
+    mvc.perform(get("/api/tags/page").header("Authorization", "Bearer USER"))
+        .andExpect(status().isOk());
+    mvc.perform(get("/api/tags/translation").header("Authorization", "Bearer USER"))
+        .andExpect(status().isForbidden());
+    mvc.perform(post("/api/tags/translation/1/preview").header("Authorization", "Bearer USER"))
+        .andExpect(status().isForbidden());
+    mvc.perform(post("/api/tags/translation/apply").header("Authorization", "Bearer USER")
+        .contentType(MediaType.APPLICATION_JSON).content("[]")).andExpect(status().isForbidden());
+    verifyNoInteractions(translations);
+  }
+
   @Test void globalDeleteAndMergeRequireAdmin() throws Exception {
     token("USER");
     mvc.perform(delete("/api/tags/1").header("Authorization", "Bearer USER")).andExpect(status().isForbidden());

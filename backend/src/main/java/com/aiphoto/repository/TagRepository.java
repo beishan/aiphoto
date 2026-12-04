@@ -2,6 +2,8 @@ package com.aiphoto.repository;
 
 import com.aiphoto.entity.Tag;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.repository.query.Param;
@@ -16,9 +18,37 @@ public interface TagRepository extends JpaRepository<Tag, Long> {
     void createAiIfMissing(@Param("name") String name);
     Optional<Tag> findByName(String name);
     List<Tag> findByType(Tag.TagType type);
-    List<Tag> findByNameContainingIgnoreCase(String name);
-    List<Tag> findByNameIn(Set<String> names);
-    List<Tag> findAllByOrderBySortOrderAscCreatedAtDesc();
+
+    String TAG_MATCH = """
+            FROM tags t WHERE :search = '' OR strpos(lower(t.name), lower(:search)) > 0
+                OR t.name IN (:aliases) OR EXISTS (SELECT 1 FROM tag_aliases a
+                    WHERE a.tag_id = t.id AND strpos(a.alias, lower(:search)) > 0)
+            """;
+
+    @Query(value = "SELECT t.* " + TAG_MATCH + "ORDER BY t.sort_order ASC NULLS LAST, t.created_at DESC, t.id DESC",
+            countQuery = "SELECT count(*) " + TAG_MATCH, nativeQuery = true)
+    Page<Tag> findMatchingPage(@Param("search") String search, @Param("aliases") Set<String> aliases, Pageable pageable);
+
+    String ENGLISH_NAMES = """
+            FROM tags WHERE name ~ '[A-Za-z]' AND name !~ '[^A-Za-z0-9 ._''&+()/:-]'
+            """;
+
+    @Query(value = "SELECT * " + ENGLISH_NAMES + "ORDER BY lower(name), id",
+            countQuery = "SELECT count(*) " + ENGLISH_NAMES, nativeQuery = true)
+    Page<Tag> findEnglishPage(Pageable pageable);
+
+    @Query(value = "SELECT t.* FROM tags t JOIN tag_aliases a ON a.tag_id = t.id WHERE a.alias = lower(btrim(:name))",
+            nativeQuery = true)
+    Optional<Tag> findByAlias(@Param("name") String name);
+
+    @Modifying
+    @Query(value = "INSERT INTO tag_aliases (alias, tag_id) VALUES (lower(btrim(:name)), :tagId) "
+            + "ON CONFLICT (alias) DO UPDATE SET tag_id = EXCLUDED.tag_id", nativeQuery = true)
+    void saveAlias(@Param("name") String name, @Param("tagId") Long tagId);
+
+    @Modifying
+    @Query(value = "UPDATE tag_aliases SET tag_id = :targetId WHERE tag_id = :sourceId", nativeQuery = true)
+    void moveAliases(@Param("sourceId") Long sourceId, @Param("targetId") Long targetId);
 
     @Modifying
     @Query(value = """

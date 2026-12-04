@@ -190,7 +190,8 @@ public interface PhotoRepository extends JpaRepository<Photo, Long>, org.springf
                 OR strpos(p.detailed_caption_gemma, btrim(:query)) > 0 OR strpos(p.base_caption_zh, btrim(:query)) > 0
                 OR strpos(lower(p.base_caption), lower(btrim(:query))) > 0
                 OR EXISTS (SELECT 1 FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id
-                    WHERE pt.photo_id = p.id AND lower(t.name) IN (lower(btrim(:query)), :localizedTag)))
+                    WHERE pt.photo_id = p.id AND (lower(t.name) IN (lower(btrim(:query)), :localizedTag)
+                        OR EXISTS (SELECT 1 FROM tag_aliases a WHERE a.tag_id = t.id AND a.alias = lower(btrim(:query))))))
             """, nativeQuery = true)
     Page<Photo> fullTextSearch(@Param("query") String query, @Param("localizedTag") String localizedTag, Pageable pageable);
 

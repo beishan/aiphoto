@@ -131,6 +131,12 @@ CREATE TABLE IF NOT EXISTS tags (
 ALTER TABLE tags ADD COLUMN IF NOT EXISTS description VARCHAR(500);
 ALTER TABLE tags ADD COLUMN IF NOT EXISTS sort_order INTEGER DEFAULT 0;
 
+CREATE TABLE IF NOT EXISTS tag_aliases (
+    alias VARCHAR(50) PRIMARY KEY,
+    tag_id BIGINT NOT NULL REFERENCES tags(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_tag_aliases_tag ON tag_aliases(tag_id);
+
 -- Photo-Tag many-to-many
 CREATE TABLE IF NOT EXISTS photo_tags (
     photo_id BIGINT REFERENCES photos(id) ON DELETE CASCADE,
