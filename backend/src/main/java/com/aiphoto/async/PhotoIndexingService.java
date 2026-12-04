@@ -254,6 +254,7 @@ public class PhotoIndexingService {
                 awaitRunnable(task);
                 stages.clear();
                 Long id = ids.next();
+                aiTaskRepository.savePhotoResult(taskId, id, "RUNNING", null, null);
                 Map<String, String> errors = new LinkedHashMap<>();
                 Photo photo = photoRepository.findById(id).orElse(null);
                 if (photo == null) {
@@ -388,12 +389,16 @@ public class PhotoIndexingService {
                             }
                         }
                     } catch (IndexStopped stopped) {
+                        stages.replaceAll((stage, status) -> "running".equals(status) ? "stopped" : status);
+                        aiTaskRepository.savePhotoResult(taskId, id, "STOPPED", json(stages), json(errors));
                         throw stopped;
                     } catch (Exception exception) {
                         stages.put("storage", "failed");
                         errors.put("storage", error(exception));
                     }
                 }
+                aiTaskRepository.savePhotoResult(taskId, id, errors.isEmpty() ? "COMPLETED" : "FAILED",
+                        json(stages), json(errors));
                 if (errors.isEmpty()) succeeded++;
                 else {
                     failed++;

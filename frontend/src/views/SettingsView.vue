@@ -18,10 +18,8 @@ import CrawlerDisplaySettingsPanel from '@/components/CrawlerDisplaySettingsPane
 import CrawlerSettingsPanel from '@/components/CrawlerSettingsPanel.vue'
 import SystemMihomoNodesPanel from '@/components/SystemMihomoNodesPanel.vue'
 import StorageMigrationPanel from '@/components/StorageMigrationPanel.vue'
-import PhotoViewer from '@/components/PhotoViewer.vue'
+import IndexTaskPhotos from '@/components/IndexTaskPhotos.vue'
 import CaptionPromptTest from '@/components/CaptionPromptTest.vue'
-import { hideImages } from '@/composables/imageVisibility'
-import type { Photo } from '@/types'
 
 const settingStore = useSettingStore()
 const message = ElMessage
@@ -895,72 +893,6 @@ const taskDetails = computed(() => {
   try { return JSON.parse(taskResult.value?.resultJson || '{}') }
   catch { return {} }
 })
-const stageLabels: Record<string, string> = {
-  storage: '读取照片', clip: '语义向量', clip_large: '增强语义向量', insightface: '人脸与人物',
-  yolo: '物体与分类', ocr: 'OCR 文字', blip_base: '基础描述', blip: '高级描述', qwen_caption: 'Qwen 原版详细描述', qwen_abliterated: 'Qwen 社区版详细描述', gemma_caption: 'Gemma 详细描述',
-  translation_base: '基础描述翻译', translation: '高级描述翻译',
-}
-const stageStatusLabels: Record<string, string> = {
-  pending: '等待处理', running: '处理中', completed: '本次完成',
-  failed: '失败', existing: '已有索引', disabled: '模型未启用', skipped: '无需处理',
-}
-const taskPhoto = ref<Awaited<ReturnType<typeof photoApi.getDetail>>['data'] | null>(null)
-const taskPhotoError = ref(false)
-const taskPhotos = ref<Photo[]>([])
-const taskPhotosPage = ref(1)
-const taskPhotosLoading = ref(false)
-const taskPhotoViewer = ref(false)
-const taskPhotoViewerIndex = ref(0)
-const selectedTaskPhotoIds = computed<number[]>(() => {
-  try {
-    const ids = JSON.parse(taskResult.value?.photoIdsJson || '[]')
-    return Array.isArray(ids) ? ids.filter((id): id is number => Number.isSafeInteger(id) && id > 0) : []
-  } catch { return [] }
-})
-const displayedTaskPhotoIds = computed(() => {
-  if (selectedTaskPhotoIds.value.length) return selectedTaskPhotoIds.value
-  return resultPhotoId.value ? [resultPhotoId.value] : []
-})
-const resultPhotoId = computed(() => {
-  if (taskResult.value?.type !== 'INDEX') return null
-  const currentId = taskDetails.value.photoId
-  if (Number.isSafeInteger(currentId) && currentId > 0) return currentId as number
-  try {
-    const ids = JSON.parse(taskResult.value.photoIdsJson || '[]')
-    return Array.isArray(ids) && ids.length === 1 && Number.isSafeInteger(ids[0]) ? ids[0] : null
-  } catch { return null }
-})
-watch([resultPhotoId, taskResultVisible, taskDetailRefresh], async ([id, visible], _previous, onCleanup) => {
-  let active = true
-  onCleanup(() => { active = false })
-  if (!visible || taskPhoto.value?.id !== id) taskPhoto.value = null
-  taskPhotoError.value = false
-  if (!id || !visible) return
-  try {
-    const { data } = await photoApi.getDetail(id)
-    if (active) taskPhoto.value = data
-  } catch {
-    if (active) taskPhotoError.value = true
-  }
-})
-watch([() => taskResult.value?.id, taskResultVisible], () => { taskPhotosPage.value = 1 })
-watch([() => displayedTaskPhotoIds.value.join(','), taskPhotosPage, taskResultVisible], async ([idList, page, visible], _old, onCleanup) => {
-  let active = true
-  onCleanup(() => { active = false })
-  const ids = idList ? idList.split(',').map(Number) : []
-  taskPhotos.value = []
-  if (!visible || !ids.length) { taskPhotosLoading.value = false; return }
-  taskPhotosLoading.value = true
-  const results = await Promise.allSettled(ids.slice((page - 1) * 12, page * 12).map(id => photoApi.get(id)))
-  if (!active) return
-  taskPhotos.value = results.flatMap(result => result.status === 'fulfilled' ? [result.value.data] : [])
-  taskPhotosLoading.value = false
-}, { immediate: true })
-
-function openTaskPhoto(index: number) {
-  taskPhotoViewerIndex.value = index
-  taskPhotoViewer.value = true
-}
 const indexingSubmitting = ref(false)
 const defaultIndexStages: ModelName[] = ['clip', 'clip_large', 'insightface', 'yolo', 'ocr', 'blip_base', 'translation']
 const advancedIndexStages: ModelName[] = ['blip', 'qwen_caption', 'qwen_abliterated', 'gemma_caption']
@@ -1836,7 +1768,7 @@ const systemStorageFolders = computed(() => [
             </nav>
           </div>
           <el-dialog v-model="taskResultVisible" append-to-body :title="taskResult ? '任务 #' + taskResult.id + ' 的详情' : '任务详情'"
-            width="min(760px, 94vw)" class="index-task-dialog" @closed="closeTaskResult">
+            :width="taskResult?.type === 'INDEX' ? 'min(1200px, 94vw)' : 'min(760px, 94vw)'" class="index-task-dialog" @closed="closeTaskResult">
             <template v-if="taskResult?.type === 'INDEX'">
               <div class="index-result">
                 <section class="index-summary">
@@ -1854,56 +1786,14 @@ const systemStorageFolders = computed(() => [
                   <p v-if="taskDetails.stage" class="index-meta">当前：{{ taskDetails.stage }} · 照片 #{{ taskDetails.photoId }} {{ taskDetails.filename }}</p>
                   <p v-if="taskDetails.updatedAt" class="index-meta">更新于 {{ formatDate(taskDetails.updatedAt) }}</p>
                 </section>
-                <section v-if="displayedTaskPhotoIds.length" class="index-result-section">
-                  <h3>{{ selectedTaskPhotoIds.length ? '任务照片' : '当前处理照片' }}</h3>
-                  <div v-loading="taskPhotosLoading" class="task-photo-grid">
-                    <button v-for="(photo, index) in taskPhotos" :key="photo.id" type="button"
-                      class="task-photo" :aria-label="`预览 ${photo.originalFilename || '照片 #' + photo.id}`" @click="openTaskPhoto(index)">
-                      <img v-if="!hideImages && (photo.thumbnailUrl || photo.originalUrl)" :src="photo.thumbnailUrl || photo.originalUrl || ''" alt="" loading="lazy">
-                      <span v-else>{{ hideImages ? '图片已隐藏' : '暂无预览' }}</span>
-                      <small>{{ photo.originalFilename || '照片 #' + photo.id }}</small>
-                    </button>
-                  </div>
-                  <el-pagination v-if="displayedTaskPhotoIds.length > 12" :current-page="taskPhotosPage" :page-size="12"
-                    :total="displayedTaskPhotoIds.length" layout="prev, pager, next" @current-change="taskPhotosPage = $event" />
-                  <p v-if="!taskPhotosLoading && taskPhotos.length < Math.min(12, displayedTaskPhotoIds.length - (taskPhotosPage - 1) * 12)" class="index-meta">部分照片已删除或无法读取。</p>
-                </section>
-                <section v-if="taskPhoto" class="index-result-section">
-                  <h3>{{ canControlTask(taskResult) ? '当前照片已保存的识别结果' : '照片识别结果' }}</h3>
-                  <p class="index-filename">{{ taskPhoto.originalFilename || '#' + taskPhoto.id }}</p>
-                  <dl class="index-result-list">
-                    <div><dt>分类标签</dt><dd>{{ taskPhoto.tags.filter(tag => tag.source === 'AI').map(tag => tag.confidence == null ? tag.name : tag.name + ' (' + Math.round(tag.confidence * 100) + '%)').join('、') || '无' }}</dd></div>
-                    <div><dt>人脸与人物</dt><dd>{{ taskPhoto.faceCount ?? '—' }} 张人脸 · {{ taskPhoto.people.map(person => person.name || '未命名人物 #' + person.id).join('、') || '无已关联人物' }}</dd></div>
-                    <div><dt>基础描述</dt><dd>{{ taskPhoto.baseCaptionZh || taskPhoto.baseCaption || '无' }}</dd></div>
-                    <div><dt>高级描述</dt><dd>{{ taskPhoto.aiCaptionZh || taskPhoto.aiCaption || '无' }}</dd></div>
-                    <div><dt>Qwen 原版详细描述</dt><dd>{{ taskPhoto.detailedCaption || '无' }}</dd></div>
-                    <div><dt>Qwen 社区版详细描述</dt><dd>{{ taskPhoto.detailedCaptionAbliterated || '无' }}</dd></div>
-                    <div><dt>Gemma 简略描述</dt><dd>{{ taskPhoto.gemmaSummary || '无' }}</dd></div>
-                    <div><dt>Gemma 行为</dt><dd>{{ taskPhoto.gemmaBehavior || '无' }}</dd></div>
-                    <div><dt>Gemma 完整描述</dt><dd>{{ taskPhoto.gemmaDescription || '无' }}</dd></div>
-                    <div v-if="taskPhoto.gemmaParseStatus === 'INVALID'"><dt>Gemma 提取状态</dt><dd>未能识别结构化结果，已保留原文，请调整指令后重试。</dd></div>
-                    <div><dt>Gemma 原始输出</dt><dd>{{ taskPhoto.detailedCaptionGemma || '无' }}</dd></div>
-                    <div><dt>OCR 文字</dt><dd>{{ taskPhoto.ocrText || '无' }}</dd></div>
-                  </dl>
-                </section>
-                <details v-if="Object.keys(taskDetails.stages ?? {}).length" class="index-stages">
-                  <summary>索引阶段 <span>{{ Object.keys(taskDetails.stages).length }} 项</span></summary>
-                  <div class="index-stage-list">
-                    <div v-for="(status, key) in taskDetails.stages" :key="String(key)" class="index-stage">
-                      <span>{{ stageLabels[String(key)] ?? key }}</span>
-                      <span>{{ stageStatusLabels[String(status)] ?? status }}</span>
-                    </div>
-                  </div>
-                </details>
-              <p v-if="taskPhotoError">无法读取照片的识别结果。</p>
-              <p v-if="taskDetails.error">错误：{{ taskDetails.error }}</p>
-              <pre v-if="taskDetails.failures?.length" class="task-log-result">{{ JSON.stringify(taskDetails.failures, null, 2) }}</pre>
-              <p v-if="taskDetails.failuresTruncated">仅显示前 100 条失败记录。</p>
+                <IndexTaskPhotos v-if="taskResultVisible" :key="taskResult.id"
+                  :task-id="taskResult.id" :revision="taskDetailRefresh" :planned="taskDetails.planned"
+                  :running="canControlTask(taskResult)" :visible="taskListVisible" />
+                <p v-if="taskDetails.error">错误：{{ taskDetails.error }}</p>
               </div>
             </template>
             <pre v-else class="task-log-result">{{ taskResult?.resultJson }}</pre>
           </el-dialog>
-          <PhotoViewer v-model:show="taskPhotoViewer" :photos="taskPhotos" :initial-index="taskPhotoViewerIndex" />
         </div>
 
         <!-- ====== 存储管理 ====== -->
@@ -3269,27 +3159,6 @@ const systemStorageFolders = computed(() => [
 .index-counts { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 13px; color: var(--text-secondary); font-size: 13px; }
 .index-counts b { color: var(--text-primary); }
 .index-meta { margin: 10px 0 0; color: var(--text-secondary); font-size: 13px; overflow-wrap: anywhere; }
-.index-result-section h3 { margin: 0; font-size: 15px; }
-.task-photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; min-height: 80px; margin: 12px 0; }
-.task-photo { padding: 0; border: 1px solid var(--separator); border-radius: 10px; overflow: hidden; background: var(--bg-tertiary); color: var(--text-secondary); cursor: pointer; text-align: left; min-width: 0; }
-.task-photo img, .task-photo > span { width: 100%; aspect-ratio: 1; object-fit: cover; display: grid; place-items: center; }
-.task-photo small { display: block; padding: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.index-filename { margin: 5px 0 12px; color: var(--text-secondary); font-size: 13px; overflow-wrap: anywhere; }
-.index-result-list { margin: 0; border: 1px solid var(--separator); border-radius: 12px; overflow: hidden; }
-.index-result-list > div { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--separator); }
-.index-result-list > div:last-child { border-bottom: 0; }
-.index-result-list dt { color: var(--text-secondary); font-size: 13px; font-weight: 600; }
-.index-result-list dd { margin: 0; color: var(--text-primary); line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
-.index-stages { border: 1px solid var(--separator); border-radius: 12px; overflow: hidden; }
-.index-stages summary { cursor: pointer; padding: 12px 14px; font-weight: 600; }
-.index-stages summary span { margin-left: 8px; color: var(--text-secondary); font-size: 12px; font-weight: 400; }
-.index-stage-list { padding: 0 14px 8px; }
-.index-stage { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--separator); font-size: 13px; }
-.index-stage span:last-child { color: var(--text-secondary); }
-@media (max-width: 520px) {
-  .index-result-list > div { grid-template-columns: 1fr; gap: 4px; }
-}
-
 .task-log-result {
   font-size: 12px;
   color: var(--text-tertiary);

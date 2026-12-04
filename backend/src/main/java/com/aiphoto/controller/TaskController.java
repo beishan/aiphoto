@@ -112,6 +112,20 @@ public class TaskController {
         });
     }
 
+    @GetMapping("/{id}/photos")
+    public Page<AiTaskRepository.PhotoResult> listTaskPhotos(@PathVariable Long id,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "6") int size,
+            @RequestParam(defaultValue = "all") String status) {
+        if (page < 0 || size < 1 || size > 50 || !List.of(
+                "all", "PENDING", "RUNNING", "COMPLETED", "FAILED", "STOPPED", "UNKNOWN").contains(status)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "无效的任务照片分页或状态");
+        }
+        var task = aiTaskRepository.findById(id)
+                .filter(value -> value.getType() == AiTask.TaskType.INDEX)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "照片索引任务不存在"));
+        return aiTaskRepository.findPhotoResults(task.getId(), status, PageRequest.of(page, size));
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<AiTask> getTask(@PathVariable Long id) {
         return aiTaskRepository.findById(id)

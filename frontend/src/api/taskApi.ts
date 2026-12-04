@@ -12,6 +12,16 @@ export interface AiTask {
   finishedAt: string | null
 }
 
+export type TaskPhotoStatus = 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'STOPPED' | 'UNKNOWN'
+
+export interface TaskPhotoResult {
+  photoId: number
+  filename: string | null
+  status: TaskPhotoStatus
+  stagesJson: string | null
+  errorsJson: string | null
+}
+
 export const taskApi = {
   retry(id: number) {
     return http.post<{ taskId: number; legacy: boolean; message?: string }>(`/tasks/${id}/retry`)
@@ -21,6 +31,11 @@ export const taskApi = {
   },
   list(page = 0, size = 20, status = 'all') {
     return http.get<SpringPage<AiTask>>('/tasks', { params: { page, size, status } })
+      .then(response => ({ ...response, data: normalizePage(response.data) }))
+  },
+
+  listPhotos(id: number, page: number, size: number, status: TaskPhotoStatus | 'all') {
+    return http.get<SpringPage<TaskPhotoResult>>(`/tasks/${id}/photos`, { params: { page, size, status } })
       .then(response => ({ ...response, data: normalizePage(response.data) }))
   },
 

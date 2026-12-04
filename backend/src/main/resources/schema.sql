@@ -162,6 +162,18 @@ CREATE TABLE IF NOT EXISTS ai_tasks (
 );
 ALTER TABLE ai_tasks ADD COLUMN IF NOT EXISTS request_json TEXT;
 
+CREATE TABLE IF NOT EXISTS ai_task_photo_results (
+    task_id BIGINT NOT NULL REFERENCES ai_tasks(id) ON DELETE CASCADE,
+    photo_id BIGINT NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    stages_json TEXT,
+    errors_json TEXT,
+    PRIMARY KEY (task_id, photo_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_task_photo_results_status
+    ON ai_task_photo_results (task_id, status, photo_id);
+
 -- Training sets table
 CREATE TABLE IF NOT EXISTS training_sets (
     id BIGSERIAL PRIMARY KEY,

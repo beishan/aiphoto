@@ -1,0 +1,240 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { taskApi, type TaskPhotoResult, type TaskPhotoStatus } from '@/api/taskApi'
+import { photoApi } from '@/api/photoApi'
+import { hideImages } from '@/composables/imageVisibility'
+import type { Photo, PhotoDetail } from '@/types'
+import PhotoViewer from './PhotoViewer.vue'
+
+const props = defineProps<{ taskId: number; revision: number; planned?: number; running: boolean; visible: boolean }>()
+const pageSize = 6
+const photoStatus: Record<TaskPhotoStatus, string> = {
+  PENDING: '等待处理', RUNNING: '处理中', COMPLETED: '已完成',
+  FAILED: '失败', STOPPED: '已停止', UNKNOWN: '状态未记录',
+}
+const stageLabels: Record<string, string> = {
+  storage: '读取照片', clip: '语义向量', clip_large: '增强语义向量', insightface: '人脸与人物',
+  yolo: '物体识别', ocr: 'OCR 文字', blip_base: '基础描述', blip: 'BLIP-2',
+  qwen_caption: 'Qwen 原版', qwen_abliterated: 'Qwen 社区版', gemma_caption: 'Gemma',
+  translation_base: '基础描述翻译', translation: '高级描述翻译',
+}
+const stageLabelsByStatus: Record<string, string> = {
+  pending: '等待处理', running: '处理中', completed: '本次完成',
+  failed: '失败', stopped: '已停止', existing: '已有索引', disabled: '模型未启用', skipped: '无需处理',
+}
+const filters: { value: TaskPhotoStatus | 'all'; label: string }[] = [
+  { value: 'all', label: '全部状态' },
+  ...Object.entries(photoStatus).map(([value, label]) => ({ value: value as TaskPhotoStatus, label })),
+]
+const captionTabs = [
+  { key: 'base', label: '基础描述' }, { key: 'blip', label: 'BLIP-2' },
+  { key: 'qwen', label: 'Qwen 原版' }, { key: 'community', label: 'Qwen 社区版' },
+  { key: 'gemma', label: 'Gemma' },
+]
+const selectedTab = ref('base')
+const filter = ref<TaskPhotoStatus | 'all'>('all')
+const page = ref(1)
+const total = ref(0)
+const pages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
+const entries = ref<TaskPhotoResult[]>([])
+const thumbnails = ref<Record<number, Photo>>({})
+const selectedId = ref<number | null>(null)
+const selected = computed(() => entries.value.find(entry => entry.photoId === selectedId.value))
+const photo = ref<PhotoDetail | null>(null)
+const listLoading = ref(false)
+const listError = ref(false)
+const detailLoading = ref(false)
+const detailError = ref(false)
+const reload = ref(0)
+const viewer = ref(false)
+const previewPhotos = computed<Photo[]>(() => photo.value ? [{ ...photo.value, tags: photo.value.tags.map(tag => tag.name) }] : [])
+const stages = computed(() => parseFields(selected.value?.stagesJson))
+const errors = computed(() => parseFields(selected.value?.errorsJson))
+const captions = computed(() => ({
+  base: photo.value?.baseCaptionZh || photo.value?.baseCaption,
+  blip: photo.value?.aiCaptionZh || photo.value?.aiCaption,
+  qwen: photo.value?.detailedCaption,
+  community: photo.value?.detailedCaptionAbliterated,
+}))
+
+function parseFields(value?: string | null): Record<string, string> {
+  try { return JSON.parse(value || '{}') ?? {} }
+  catch { return {} }
+}
+
+function updateFilter(value: TaskPhotoStatus | 'all') {
+  filter.value = value
+  page.value = 1
+}
+
+watch([page, filter, () => props.revision, reload, () => props.visible], async ([currentPage, status, , , visible], previous, onCleanup) => {
+  if (!visible) return
+  let active = true
+  onCleanup(() => { active = false })
+  if (currentPage !== previous[0] || status !== previous[1] || listError.value) listLoading.value = true
+  listError.value = false
+  try {
+    const { data } = await taskApi.listPhotos(props.taskId, currentPage - 1, pageSize, status)
+    if (!active) return
+    total.value = data.totalElements
+    if (currentPage > pages.value) {
+      page.value = pages.value
+      return
+    }
+    entries.value = data.content
+    if (!entries.value.some(entry => entry.photoId === selectedId.value)) {
+      selectedId.value = entries.value[0]?.photoId ?? null
+    }
+  } catch {
+    if (active) listError.value = true
+  } finally {
+    if (active) listLoading.value = false
+  }
+}, { immediate: true })
+
+watch([() => entries.value.map(entry => entry.photoId).join(','), hideImages], async ([ids, hidden], _old, onCleanup) => {
+  let active = true
+  onCleanup(() => { active = false })
+  thumbnails.value = {}
+  if (!ids || hidden) return
+  const results = await Promise.allSettled(ids.split(',').map(id => photoApi.get(Number(id))))
+  if (active) thumbnails.value = Object.fromEntries(results.flatMap(result =>
+    result.status === 'fulfilled' ? [[result.value.data.id, result.value.data]] : []))
+})
+
+watch([selectedId, () => selected.value?.status, () => selected.value?.stagesJson, reload, () => props.visible], async ([id, , , , visible], _old, onCleanup) => {
+  if (!visible) return
+  let active = true
+  onCleanup(() => { active = false })
+  if (photo.value?.id !== id) photo.value = null
+  detailError.value = false
+  detailLoading.value = id != null && !photo.value
+  if (id == null) return
+  try {
+    const { data } = await photoApi.getDetail(id)
+    if (active) photo.value = data
+  } catch {
+    if (active) detailError.value = true
+  } finally {
+    if (active) detailLoading.value = false
+  }
+})
+
+function statusType(status: TaskPhotoStatus) {
+  return status === 'COMPLETED' ? 'success' : status === 'FAILED' ? 'danger'
+    : status === 'RUNNING' ? 'warning' : 'info'
+}
+
+function filename(entry: TaskPhotoResult) {
+  return entry.filename || thumbnails.value[entry.photoId]?.originalFilename || `照片 #${entry.photoId}`
+}
+</script>
+
+<template>
+  <div class="task-photo-layout">
+    <section class="task-photo-list" aria-label="任务照片">
+      <header class="photo-pane-header">
+        <h3>任务照片</h3>
+        <el-select :model-value="filter" aria-label="筛选照片状态" class="photo-filter" @change="updateFilter">
+          <el-option v-for="option in filters" :key="option.value" :label="option.label" :value="option.value" />
+        </el-select>
+      </header>
+      <div v-loading="listLoading" class="photo-entries">
+        <button v-for="entry in entries" :key="entry.photoId" type="button" class="photo-entry"
+          :class="{ selected: entry.photoId === selectedId }" :aria-pressed="entry.photoId === selectedId"
+          @click="selectedId = entry.photoId">
+          <img v-if="!hideImages && thumbnails[entry.photoId]?.thumbnailUrl"
+            :src="thumbnails[entry.photoId].thumbnailUrl!" loading="lazy" alt="">
+          <span v-else class="photo-placeholder">{{ hideImages ? '已隐藏' : '照片' }}</span>
+          <span class="photo-name" :title="filename(entry)">{{ filename(entry) }}</span>
+          <el-tag size="small" :type="statusType(entry.status)">{{ photoStatus[entry.status] }}</el-tag>
+        </button>
+        <p v-if="listError" class="photo-message" role="alert">读取任务照片失败。<el-button link type="primary" @click="reload++">重试</el-button></p>
+        <p v-else-if="!listLoading && !entries.length" class="photo-message">
+          {{ filter !== 'all' ? '没有符合该状态的照片。' : running ? '有照片开始处理后，将在这里显示。' : '此任务没有可浏览的逐图记录。' }}
+        </p>
+      </div>
+      <nav class="photo-pager" aria-label="任务照片分页">
+        <el-button size="small" :disabled="listLoading || page <= 1" @click="page--">上一页</el-button>
+        <span>第 {{ page }} / {{ pages }} 页</span>
+        <el-button size="small" :disabled="listLoading || page >= pages" @click="page++">下一页</el-button>
+      </nav>
+      <p v-if="filter === 'all' && planned && total < planned" class="photo-message">已记录 {{ total }} / {{ planned }} 张照片</p>
+    </section>
+
+    <section v-loading="detailLoading" class="task-photo-detail" aria-label="照片索引结果">
+      <template v-if="selected">
+        <header class="photo-pane-header">
+          <h3>{{ filename(selected) }}</h3>
+          <el-tag :type="statusType(selected.status)">{{ photoStatus[selected.status] }}</el-tag>
+        </header>
+        <button v-if="!hideImages && photo && (photo.thumbnailUrl || photo.originalUrl)" type="button"
+          class="photo-preview" aria-label="打开照片预览" @click="viewer = true">
+          <img :src="(photo.thumbnailUrl || photo.originalUrl)!" alt="">
+        </button>
+        <p v-if="detailError" class="photo-message" role="alert">无法读取已保存的照片结果。<el-button link type="primary" @click="reload++">重试</el-button></p>
+        <div class="photo-results">
+          <h4>识别结果</h4>
+          <div v-if="Object.keys(stages).length" class="photo-chips">
+            <el-tag v-for="(status, key) in stages" :key="key" size="small"
+              :type="status === 'failed' ? 'danger' : ['completed', 'existing'].includes(status) ? 'success' : 'info'">
+              {{ stageLabels[key] ?? key }} · {{ stageLabelsByStatus[status] ?? status }}
+            </el-tag>
+          </div>
+          <p v-else class="photo-message">暂无该照片的阶段记录。</p>
+          <dl v-if="Object.keys(errors).length" class="photo-errors">
+            <div v-for="(error, key) in errors" :key="key"><dt>{{ stageLabels[key] ?? key }}</dt><dd>{{ error }}</dd></div>
+          </dl>
+          <template v-if="photo">
+            <div class="photo-chips">
+              <el-tag v-for="tag in photo.tags.filter(tag => tag.source === 'AI')" :key="tag.id" size="small">{{ tag.name }}</el-tag>
+            </div>
+            <p class="photo-message">人脸 {{ photo.faceCount ?? '—' }} 张<span v-if="photo.people.length"> · {{ photo.people.map(person => person.name || `人物 #${person.id}`).join('、') }}</span></p>
+            <p v-if="photo.ocrText" class="caption-text">OCR：{{ photo.ocrText }}</p>
+            <h4>已保存的描述</h4>
+            <el-tabs v-model="selectedTab" aria-label="描述模型">
+              <el-tab-pane v-for="tab in captionTabs" :key="tab.key" :label="tab.label" :name="tab.key">
+                <template v-if="tab.key === 'gemma'">
+                  <p v-if="photo.gemmaSummary" class="caption-text">简略描述：{{ photo.gemmaSummary }}</p>
+                  <p v-if="photo.gemmaBehavior" class="caption-text">行为：{{ photo.gemmaBehavior }}</p>
+                  <p v-if="photo.gemmaDescription" class="caption-text">{{ photo.gemmaDescription }}</p>
+                  <p v-if="photo.gemmaParseStatus === 'INVALID'" class="photo-message">结构化解析失败，已保留原文。</p>
+                  <details v-if="photo.detailedCaptionGemma"><summary>查看原始输出</summary><p class="caption-text">{{ photo.detailedCaptionGemma }}</p></details>
+                  <p v-else-if="!photo.gemmaDescription && !photo.gemmaSummary && !photo.gemmaBehavior" class="photo-message">暂无描述</p>
+                </template>
+                <p v-else class="caption-text">{{ captions[tab.key as keyof typeof captions] || '暂无描述' }}</p>
+              </el-tab-pane>
+            </el-tabs>
+          </template>
+        </div>
+      </template>
+      <p v-else class="photo-message">选择一张照片查看识别结果。</p>
+    </section>
+    <PhotoViewer v-if="viewer && previewPhotos.length" v-model:show="viewer" :photos="previewPhotos" :initial-index="0" />
+  </div>
+</template>
+
+<style scoped>
+.task-photo-layout { display: grid; grid-template-columns: minmax(270px, 34%) minmax(0, 1fr); gap: 16px; }
+.task-photo-list, .task-photo-detail { min-width: 0; padding: 14px; border: 1px solid var(--separator); border-radius: 12px; }
+.task-photo-list { align-self: start; background: var(--bg-tertiary); }
+.photo-pane-header, .photo-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.photo-pane-header h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.photo-filter { width: 120px; flex-shrink: 0; }
+.photo-entries { display: grid; gap: 5px; margin: 12px 0; min-height: 48px; }
+.photo-entry { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; text-align: left; gap: 8px; padding: 6px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text-primary); cursor: pointer; }
+.photo-entry:is(:hover, :focus-visible, .selected) { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
+.photo-entry img, .photo-placeholder { width: 52px; height: 38px; object-fit: cover; border-radius: 5px; }
+.photo-placeholder { display: grid; place-items: center; background: var(--bg-secondary); color: var(--text-secondary); font-size: 11px; }
+.photo-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.photo-pager, .photo-message { color: var(--text-secondary); font-size: 13px; }
+.photo-preview { display: block; width: 100%; padding: 0; margin-top: 12px; background: var(--bg-tertiary); border: 0; border-radius: 9px; overflow: hidden; cursor: zoom-in; }
+.photo-preview img { display: block; width: 100%; height: clamp(130px, 22vh, 235px); object-fit: contain; }
+.photo-results h4 { margin: 14px 0 8px; }
+.photo-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.caption-text, .photo-errors dd { white-space: pre-wrap; overflow-wrap: anywhere; }
+.caption-text { margin: 8px 0; line-height: 1.6; }
+.photo-errors { color: var(--el-color-danger); }
+.photo-errors dd { margin: 3px 0 8px; }
+@media (max-width: 700px) { .task-photo-layout { grid-template-columns: minmax(0, 1fr); } }
+</style>
