@@ -29,17 +29,18 @@ class ManualLabelsTest {
   @Test void removingTagRecordsSuppressionAndAiCannotRestoreIt() {
     var tags = mock(TagRepository.class); var links = mock(PhotoTagRepository.class);
     var photos = mock(PhotoRepository.class); var exclusions = mock(PhotoTagExclusionRepository.class);
-    var tag = new Tag(); tag.setId(2L); tag.setName("dog"); tag.setType(Tag.TagType.AI);
+    var tag = new Tag(); tag.setId(2L); tag.setName("狗"); tag.setType(Tag.TagType.AI);
     var photo = new Photo(); photo.setId(1L);
     when(photos.findForIndexing(1L)).thenReturn(Optional.of(photo)); when(tags.findById(2L)).thenReturn(Optional.of(tag));
     var id = new PhotoTagId(); id.setPhotoId(1L); id.setTagId(2L);
     new TagService(tags, links, photos, mock(LocalStorageService.class), exclusions).removeTagFromPhoto(1L, 2L);
     verify(exclusions).save(argThat(e -> e.getPhotoId() == 1L && e.getTagId() == 2L)); verify(links).deleteById(id);
-    when(tags.findByName("dog")).thenReturn(Optional.of(tag)); when(exclusions.existsById(id)).thenReturn(true);
+    when(tags.findByName("狗")).thenReturn(Optional.of(tag)); when(exclusions.existsById(id)).thenReturn(true);
     var result = new AiServiceClient.ClassifyResponse.TagResult(); result.setName("dog"); result.setConfidence(0.9);
     var response = new AiServiceClient.ClassifyResponse(); response.setTags(List.of(result));
     new IndexResultService(photos, mock(FaceClusterRepository.class), mock(PersonRepository.class), tags, links,
         mock(CategoryRepository.class), new ObjectMapper(), exclusions).saveTags(1L, response);
+    verify(exclusions).existsById(id);
     verify(links, never()).save(any()); assertTrue(photo.isTagsIndexed());
   }
   @Test void aiVocabularyAndSelfMergeAreRejected() {
