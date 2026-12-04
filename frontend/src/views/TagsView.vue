@@ -2,7 +2,8 @@
 import { hideImages } from '@/composables/imageVisibility'
 import { onMounted, ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { tagApi } from '@/api/tagApi'
+import { tagApi, type TagLocalizationPreview } from '@/api/tagApi'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import type { Tag, Photo } from '@/types'
 import PhotoViewer from '@/components/PhotoViewer.vue'
 
@@ -12,6 +13,53 @@ const loading = ref(false)
 const searchQuery = ref('')
 const sortBy = ref<'name' | 'count' | 'date'>('date')
 const viewMode = ref<'grid' | 'list'>('grid')
+
+const isAdmin = computed(() => {
+  try { return JSON.parse(sessionStorage.getItem('user') || 'null')?.role === 'ADMIN' }
+  catch { return false }
+})
+const localizationVisible = ref(false)
+const localizationLoading = ref(false)
+const localizationSaving = ref(false)
+const localizationError = ref(false)
+const localizationRows = ref<TagLocalizationPreview[]>([])
+const localizationSelection = ref<TagLocalizationPreview[]>([])
+
+async function openLocalization() {
+  localizationRows.value = []
+  localizationSelection.value = []
+  localizationError.value = false
+  localizationVisible.value = true
+  localizationLoading.value = true
+  try {
+    const { data } = await tagApi.previewLocalization()
+    localizationRows.value = data
+  } catch {
+    localizationError.value = true
+  } finally {
+    localizationLoading.value = false
+  }
+}
+
+async function applyLocalization() {
+  const ids = localizationSelection.value.map(row => row.id)
+  if (!ids.length || localizationSaving.value) return
+  try {
+    await ElMessageBox.confirm(`将处理选中的 ${ids.length} 个英文 AI 标签，复用对应的中文标签并保留照片关联和移除记录。`,
+      '确认标签中文化', { type: 'warning', confirmButtonText: '确认应用', cancelButtonText: '取消' })
+  } catch { return }
+  localizationSaving.value = true
+  try {
+    const { data } = await tagApi.localize(ids)
+    ElMessage.success(`已处理 ${data.applied} 个 AI 标签`)
+    localizationVisible.value = false
+    await loadTags()
+  } catch {
+    ElMessage.error('应用中文化失败，请刷新预览后重试')
+  } finally {
+    localizationSaving.value = false
+  }
+}
 
 // Cover photos cache
 const coverPhotos = ref<Record<number, Photo[]>>({})
@@ -75,6 +123,7 @@ function openViewer(photos: Photo[], index: number) {
     <!-- Search & controls -->
     <div class="controls-bar">
       <el-button @click="router.push('/categories')">照片分类</el-button>
+      <el-button v-if="isAdmin" @click="openLocalization">AI 标签中文化</el-button>
       <div class="search-box">
         <el-input
           v-model="searchQuery"
@@ -93,6 +142,28 @@ function openViewer(photos: Photo[], index: number) {
       </el-select>
       <el-segmented v-model="viewMode" class="view-toggle" :options="[{ label: '网格', value: 'grid' }, { label: '列表', value: 'list' }]" />
     </div>
+
+    <el-dialog v-model="localizationVisible" title="AI 标签中文化" width="min(680px, 94vw)" append-to-body>
+      <p>选中要转换的标签。英文名称仍可用于搜索。</p>
+      <el-alert v-if="localizationError" type="error" title="无法读取中文化预览" :closable="false">
+        <el-button link type="primary" @click="openLocalization">重试</el-button>
+      </el-alert>
+      <el-table v-else v-loading="localizationLoading" :data="localizationRows" row-key="id" stripe max-height="420"
+        empty-text="没有可转换的英文 AI 标签" @selection-change="localizationSelection = $event">
+        <el-table-column type="selection" width="45" />
+        <el-table-column prop="originalName" label="英文标签" min-width="106" />
+        <el-table-column prop="chineseName" label="中文标签" min-width="102" />
+        <el-table-column prop="photoCount" label="照片数" width="75" />
+        <el-table-column label="操作" width="95">
+          <template #default="{ row }">{{ row.merge ? '合并' : '改名' }}</template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button @click="localizationVisible = false">关闭</el-button>
+        <el-button type="primary" :loading="localizationSaving" :disabled="!localizationSelection.length"
+          @click="applyLocalization">应用所选（{{ localizationSelection.length }}）</el-button>
+      </template>
+    </el-dialog>
 
     <!-- Loading -->
     <div v-if="loading" class="loading-state"><el-skeleton :rows="5" animated /></div>

@@ -58,6 +58,20 @@ public class TagController {
         return ResponseEntity.ok().build();
     }
 
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/localization")
+    public List<TagService.LocalizationPreview> previewLocalization() {
+        return tagService.previewLocalization();
+    }
+
+    public record LocalizeTagsRequest(List<Long> ids) {}
+
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
+    @PostMapping("/localization")
+    public Map<String, Integer> localizeTags(@RequestBody LocalizeTagsRequest request) {
+        return Map.of("applied", tagService.localizeTags(request.ids()));
+    }
+
     // ===== Tag photos =====
 
     @GetMapping("/{id}/photos")

@@ -1,9 +1,25 @@
 import http from './http'
 import type { Tag, Photo } from '@/types'
 
+export interface TagLocalizationPreview {
+  id: number
+  originalName: string
+  chineseName: string
+  photoCount: number
+  merge: boolean
+}
+
 export const tagApi = {
   list(search?: string, sortBy?: string) {
     return http.get<Tag[]>('/tags', { params: { search, sortBy } })
+  },
+
+  previewLocalization() {
+    return http.get<TagLocalizationPreview[]>('/tags/localization')
+  },
+
+  localize(ids: number[]) {
+    return http.post<{ applied: number }>('/tags/localization', { ids })
   },
 
   create(data: { name: string; color?: string; description?: string }) {

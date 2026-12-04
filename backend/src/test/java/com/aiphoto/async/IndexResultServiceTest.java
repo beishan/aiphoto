@@ -12,6 +12,36 @@ import org.junit.jupiter.api.Test;
 
 class IndexResultServiceTest {
     @Test
+    void localizesYoloTagsAndHonorsAnExcludedLegacyAlias() {
+        var photos = mock(PhotoRepository.class);
+        var tags = mock(TagRepository.class);
+        var links = mock(PhotoTagRepository.class);
+        var exclusions = mock(PhotoTagExclusionRepository.class);
+        var photo = new Photo();
+        var bed = new Tag();
+        bed.setId(9L);
+        when(photos.findForIndexing(1L)).thenReturn(Optional.of(photo));
+        when(tags.findByName("床")).thenReturn(Optional.of(bed));
+        when(exclusions.hasLegacyAiExclusion(1L, "person")).thenReturn(true);
+        var writer = new IndexResultService(photos, mock(FaceClusterRepository.class), mock(PersonRepository.class),
+                tags, links, mock(CategoryRepository.class), new ObjectMapper(), exclusions);
+        var response = new AiServiceClient.ClassifyResponse();
+        var person = new AiServiceClient.ClassifyResponse.TagResult();
+        person.setName("person");
+        var bedDetection = new AiServiceClient.ClassifyResponse.TagResult();
+        bedDetection.setName("BED");
+        bedDetection.setConfidence(0.9);
+        response.setTags(List.of(person, bedDetection));
+
+        writer.saveTags(1L, response);
+
+        verify(tags).createAiIfMissing("床");
+        verify(tags, never()).createAiIfMissing("人物");
+        verify(links).save(argThat(link -> link.getTagId().equals(9L) && link.getConfidence().equals(0.9)));
+        assertThat(photo.isTagsIndexed()).isTrue();
+    }
+
+    @Test
     void savesStructuredGemmaResultAndRespectsRemovedTags() {
         var photos = mock(PhotoRepository.class);
         var tags = mock(TagRepository.class);
@@ -24,7 +54,7 @@ class IndexResultServiceTest {
         when(tags.findByName("沙发")).thenReturn(Optional.of(tag));
         var writer = new IndexResultService(photos, mock(FaceClusterRepository.class), mock(PersonRepository.class),
                 tags, links, mock(CategoryRepository.class), new ObjectMapper(), exclusions);
-        String raw = "```json\n{\"tags\":[\"沙发\"],\"summary\":\"坐在沙发上\",\"behavior\":\"坐着\",\"description\":\"一个人坐在沙发上。\"}\n```";
+        String raw = "```json\n{\"tags\":[\"couch\",\"沙发\"],\"summary\":\"坐在沙发上\",\"behavior\":\"坐着\",\"description\":\"一个人坐在沙发上。\"}\n```";
         writer.saveGemmaCaption(1L, raw);
         assertThat(photo.getDetailedCaptionGemma()).isEqualTo(raw);
         assertThat(photo.getGemmaSummary()).isEqualTo("坐在沙发上");

@@ -7,6 +7,7 @@ import com.aiphoto.repository.*;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -96,15 +97,17 @@ public class IndexResultService {
             throw new IllegalArgumentException("AI 服务未返回目标标签");
         }
         Set<String> icons = new HashSet<>();
-        for (var detection : response.getTags()) {
-            String category = YoloCategories.category(detection.getName(), detection.getCategory());
-            Tag tag = tagRepository.findByName(detection.getName()).orElseGet(() -> {
-                Tag created = new Tag();
-                created.setName(detection.getName());
-                created.setType(Tag.TagType.AI);
-                created.setCategory(category);
-                return tagRepository.save(created);
-            });
+        var detections = response.getTags().stream()
+                .filter(detection -> detection.getName() != null && !detection.getName().isBlank())
+                .sorted(Comparator.comparing(detection -> localizedTagName(detection.getName())))
+                .toList();
+        for (var detection : detections) {
+            String rawName = detection.getName().strip();
+            String name = localizedTagName(rawName);
+            if (hasLegacyTagExclusion(photoId, name)) continue;
+            String category = YoloCategories.category(rawName, detection.getCategory());
+            tagRepository.createAiIfMissing(name);
+            Tag tag = tagRepository.findByName(name).orElseThrow();
             if (tag.getType() != Tag.TagType.MANUAL) {
                 tag.setCategory(category);
                 tagRepository.save(tag);
@@ -237,10 +240,11 @@ public class IndexResultService {
         photo.setGemmaParseStatus("OK");
         Set<String> names = new HashSet<>();
         result.get("tags").forEach(value -> {
-            String name = value.asText().trim();
+            String name = localizedTagName(value.asText());
             if (!name.isEmpty() && name.length() <= 50) names.add(name);
         });
-        for (String name : names) {
+        for (String name : names.stream().sorted().toList()) {
+            if (hasLegacyTagExclusion(id, name)) continue;
             tagRepository.createAiIfMissing(name);
             Tag tag = tagRepository.findByName(name).orElseThrow();
             PhotoTagId linkId = new PhotoTagId();
@@ -254,6 +258,16 @@ public class IndexResultService {
             photoTagRepository.save(link);
         }
         photoRepository.save(photo);
+    }
+
+    private boolean hasLegacyTagExclusion(Long photoId, String canonicalName) {
+        String alias = YoloCategories.englishAlias(canonicalName);
+        return alias != null && exclusions.hasLegacyAiExclusion(photoId, alias);
+    }
+
+    private static String localizedTagName(String name) {
+        String localized = YoloCategories.chineseName(name);
+        return localized == null ? name.strip() : localized;
     }
 
     private JsonNode parseGemma(String caption) {

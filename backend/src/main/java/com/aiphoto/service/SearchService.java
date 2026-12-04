@@ -1,6 +1,7 @@
 package com.aiphoto.service;
 
 import com.aiphoto.ai.AiServiceClient;
+import com.aiphoto.ai.YoloCategories;
 import com.aiphoto.ai.AiThresholds;
 import com.aiphoto.dto.PhotoDTO;
 import com.aiphoto.dto.SearchRequest;
@@ -68,7 +69,9 @@ public class SearchService {
     }
 
     private Page<PhotoDTO> fullTextSearch(SearchRequest request, PageRequest pageRequest, boolean hasFilters) {
-        List<Photo> results = photoRepository.fullTextSearch(request.getQuery(), PageRequest.of(0, 1000)).getContent();
+        String query = request.getQuery();
+        List<Photo> results = photoRepository.fullTextSearch(query, YoloCategories.chineseName(query),
+                PageRequest.of(0, 1000)).getContent();
         List<Photo> filtered = applyFilters(results, request);
         return paginate(filtered, pageRequest);
     }
