@@ -9,20 +9,32 @@ import type { Photo, PhotoDetail } from '@/types'
 import PhotoViewer from './PhotoViewer.vue'
 
 const props = defineProps<{ taskId: number; revision: number; planned?: number; running: boolean; visible: boolean }>()
-const imagePreferenceKey = 'ai_task_show_images'
-const imagePreference = ref<boolean | null>(null)
+const imagePreferenceKeys = {
+  list: 'ai_task_show_list_images',
+  detail: 'ai_task_show_detail_image',
+} as const
+type ImagePane = keyof typeof imagePreferenceKeys
+const imagePreferences = ref<Record<ImagePane, boolean | null>>({ list: null, detail: null })
 const imagePreferenceLoading = ref(true)
 const imagePreferenceError = ref(false)
-const imagePreferenceSaving = ref(false)
-const taskImagesVisible = computed(() => !imagePreferenceLoading.value && (imagePreference.value ?? !hideImages.value))
+const imagePreferenceSaving = ref<Record<ImagePane, boolean>>({ list: false, detail: false })
+const listImagesVisible = computed(() => !imagePreferenceLoading.value && (imagePreferences.value.list ?? !hideImages.value))
+const detailImageVisible = computed(() => !imagePreferenceLoading.value && (imagePreferences.value.detail ?? !hideImages.value))
+
+function readImagePreference(value?: string) {
+  return value === 'true' ? true : value === 'false' ? false : null
+}
 
 async function loadImagePreference() {
   imagePreferenceLoading.value = true
   imagePreferenceError.value = false
   try {
     const { data } = await settingApi.getAll()
-    const saved = data[imagePreferenceKey]
-    imagePreference.value = saved === 'true' ? true : saved === 'false' ? false : null
+    const shared = readImagePreference(data.ai_task_show_images)
+    imagePreferences.value = {
+      list: readImagePreference(data[imagePreferenceKeys.list]) ?? shared,
+      detail: readImagePreference(data[imagePreferenceKeys.detail]) ?? shared,
+    }
   } catch {
     imagePreferenceError.value = true
   } finally {
@@ -30,18 +42,17 @@ async function loadImagePreference() {
   }
 }
 
-async function saveImagePreference(value: string | number | boolean) {
-  if (typeof value !== 'boolean' || imagePreferenceSaving.value) return
-  imagePreferenceSaving.value = true
+async function saveImagePreference(pane: ImagePane, value: string | number | boolean) {
+  if (typeof value !== 'boolean' || imagePreferenceLoading.value || imagePreferenceSaving.value[pane]) return
+  imagePreferenceSaving.value[pane] = true
   try {
-    await settingApi.update({ [imagePreferenceKey]: String(value) })
-    imagePreference.value = value
-    imagePreferenceError.value = false
-    if (!value) viewer.value = false
+    await settingApi.update({ [imagePreferenceKeys[pane]]: String(value) })
+    imagePreferences.value[pane] = value
+    if (pane === 'detail' && !value) viewer.value = false
   } catch {
-    ElMessage.error('保存任务图片显示设置失败，请重试')
+    ElMessage.error('保存图片显示设置失败，请重试')
   } finally {
-    imagePreferenceSaving.value = false
+    imagePreferenceSaving.value[pane] = false
   }
 }
 
@@ -144,7 +155,7 @@ watch([page, filter, pageSize, () => props.revision, reload, () => props.visible
   }
 }, { immediate: true })
 
-watch([() => entries.value.map(entry => entry.photoId).join(','), taskImagesVisible], async ([ids, imagesVisible], _old, onCleanup) => {
+watch([() => entries.value.map(entry => entry.photoId).join(','), listImagesVisible], async ([ids, imagesVisible], _old, onCleanup) => {
   let active = true
   onCleanup(() => { active = false })
   thumbnails.value = {}
@@ -198,18 +209,18 @@ function filename(entry: TaskPhotoResult) {
         </el-select>
       </header>
       <div class="photo-display-control">
-        <span>显示任务图片</span>
-        <el-switch aria-label="显示任务图片" :model-value="taskImagesVisible"
-          :loading="imagePreferenceLoading || imagePreferenceSaving" @change="saveImagePreference" />
+        <span>显示缩略图</span>
+        <el-switch aria-label="显示缩略图" :model-value="listImagesVisible"
+          :loading="imagePreferenceLoading || imagePreferenceSaving.list" @change="saveImagePreference('list', $event)" />
       </div>
-      <el-button v-if="imagePreferenceError" link type="primary" @click="loadImagePreference">重新读取图片设置</el-button>
+      <el-button v-if="imagePreferenceError" link type="primary" :disabled="imagePreferenceSaving.list || imagePreferenceSaving.detail" @click="loadImagePreference">重新读取图片设置</el-button>
       <div v-loading="listLoading" class="photo-entries">
         <button v-for="entry in entries" :key="entry.photoId" type="button" class="photo-entry"
           :class="{ selected: entry.photoId === selectedId }" :aria-pressed="entry.photoId === selectedId"
           @click="selectedId = entry.photoId">
-          <img v-if="taskImagesVisible && thumbnails[entry.photoId]?.thumbnailUrl"
+          <img v-if="listImagesVisible && thumbnails[entry.photoId]?.thumbnailUrl"
             :src="thumbnails[entry.photoId].thumbnailUrl!" loading="lazy" alt="">
-          <span v-else class="photo-placeholder">{{ taskImagesVisible ? '照片' : '已隐藏' }}</span>
+          <span v-else class="photo-placeholder">{{ listImagesVisible ? '照片' : '已隐藏' }}</span>
           <span class="photo-name" :title="filename(entry)">{{ filename(entry) }}</span>
           <el-tag size="small" :type="statusType(entry.status)">{{ photoStatus[entry.status] }}</el-tag>
         </button>
@@ -240,7 +251,12 @@ function filename(entry: TaskPhotoResult) {
           <h3>{{ filename(selected) }}</h3>
           <el-tag :type="statusType(selected.status)">{{ photoStatus[selected.status] }}</el-tag>
         </header>
-        <button v-if="taskImagesVisible && photo && (photo.thumbnailUrl || photo.originalUrl)" type="button"
+        <div class="photo-display-control">
+          <span>显示详情图片</span>
+          <el-switch aria-label="显示详情图片" :model-value="detailImageVisible"
+            :loading="imagePreferenceLoading || imagePreferenceSaving.detail" @change="saveImagePreference('detail', $event)" />
+        </div>
+        <button v-if="detailImageVisible && photo && (photo.thumbnailUrl || photo.originalUrl)" type="button"
           class="photo-preview" aria-label="打开照片预览" @click="viewer = true">
           <img :src="(photo.thumbnailUrl || photo.originalUrl)!" alt="">
         </button>
@@ -285,7 +301,7 @@ function filename(entry: TaskPhotoResult) {
       </template>
       <p v-else class="photo-message">选择一张照片查看识别结果。</p>
     </section>
-    <PhotoViewer v-if="taskImagesVisible && viewer && previewPhotos.length" v-model:show="viewer" :photos="previewPhotos" :initial-index="0" media-visibility="show" />
+    <PhotoViewer v-if="detailImageVisible && viewer && previewPhotos.length" v-model:show="viewer" :photos="previewPhotos" :initial-index="0" media-visibility="show" />
   </div>
 </template>
 
