@@ -74,9 +74,13 @@ public class TaskController {
             task.setType(AiTask.TaskType.INDEX);
             task.setPhotoIdsJson(mapper.writeValueAsString(ids));
             task.setRequestJson(mapper.writeValueAsString(request));
+            if (plan != null) {
+                var pending = photoIndexingService.preparePendingTask(task, plan);
+                photoIndexingService.indexPendingPhotos(pending.id(), plan, pending.count(), userId);
+                return java.util.Map.of("taskId", pending.id(), "legacy", legacy);
+            }
             task = aiTaskRepository.save(task);
-            if (plan != null) photoIndexingService.indexPendingPhotos(task.getId(), plan, userId);
-            else if (request.stages() != null) photoIndexingService.indexSelectedStages(task.getId(), ids, userId, request.stages());
+            if (request.stages() != null) photoIndexingService.indexSelectedStages(task.getId(), ids, userId, request.stages());
             else if (request.detailedModels() != null) {
                 photoIndexingService.indexPhotosWithModels(task.getId(), ids, userId, request.advancedCaption(), request.detailedModels());
             }
@@ -117,7 +121,7 @@ public class TaskController {
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "6") int size,
             @RequestParam(defaultValue = "all") String status) {
         if (page < 0 || size < 1 || size > 50 || !List.of(
-                "all", "PENDING", "RUNNING", "COMPLETED", "FAILED", "STOPPED", "UNKNOWN").contains(status)) {
+                "all", "processed", "PENDING", "RUNNING", "COMPLETED", "FAILED", "STOPPED", "UNKNOWN").contains(status)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "无效的任务照片分页或状态");
         }
         var task = aiTaskRepository.findById(id)

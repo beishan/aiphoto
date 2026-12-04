@@ -30,6 +30,24 @@ public interface AiTaskRepository extends JpaRepository<AiTask, Long> {
     void savePhotoResult(@Param("taskId") Long taskId, @Param("photoId") Long photoId,
             @Param("status") String status, @Param("stages") String stages, @Param("errors") String errors);
 
+    @Transactional
+    @Modifying
+    @Query(value = """
+            INSERT INTO ai_task_photo_results (task_id, photo_id, status)
+            SELECT task.id, CAST(photo_id AS bigint), 'PENDING'
+            FROM ai_tasks task CROSS JOIN LATERAL jsonb_array_elements_text(CAST(task.photo_ids_json AS jsonb)) photo_id
+            WHERE task.id = :taskId
+            ON CONFLICT (task_id, photo_id) DO NOTHING
+            """, nativeQuery = true)
+    void snapshotSelectedPhotos(@Param("taskId") Long taskId);
+
+    @Query(value = """
+            SELECT photo_id FROM ai_task_photo_results
+            WHERE task_id = :taskId AND status = 'PENDING' AND photo_id > :afterId
+            ORDER BY photo_id
+            """, nativeQuery = true)
+    List<Long> pendingPhotoIds(@Param("taskId") Long taskId, @Param("afterId") long afterId, Pageable pageable);
+
     interface PhotoResult {
         Long getPhotoId();
         String getFilename();
@@ -77,10 +95,16 @@ public interface AiTaskRepository extends JpaRepository<AiTask, Long> {
             )
             """;
 
+    String PHOTO_RESULT_FILTER = """
+            WHERE (:status = 'all' OR status = :status
+                OR (:status = 'processed' AND status IN ('COMPLETED', 'FAILED')))
+            """;
+
     @Query(value = PHOTO_RESULTS + """
             SELECT photo_id AS "photoId", filename, status, stages_json AS "stagesJson", errors_json AS "errorsJson"
-            FROM results WHERE (:status = 'all' OR status = :status) ORDER BY photo_id
-            """, countQuery = PHOTO_RESULTS + "SELECT COUNT(*) FROM results WHERE (:status = 'all' OR status = :status)",
+            FROM results
+            """ + PHOTO_RESULT_FILTER + "ORDER BY photo_id",
+            countQuery = PHOTO_RESULTS + "SELECT COUNT(*) FROM results " + PHOTO_RESULT_FILTER,
             nativeQuery = true)
     Page<PhotoResult> findPhotoResults(@Param("taskId") Long taskId, @Param("status") String status, Pageable pageable);
 }

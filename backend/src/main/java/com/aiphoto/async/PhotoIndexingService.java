@@ -24,6 +24,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import com.aiphoto.entity.AiTask.TaskStatus;
@@ -186,9 +187,21 @@ public class PhotoIndexingService {
         }
     }
 
+    public record PendingTask(Long id, int count) {}
+
+    @Transactional
+    public PendingTask preparePendingTask(AiTask task, IndexPlan plan) {
+        var saved = aiTaskRepository.save(task);
+        int count = photoRepository.snapshotPendingIndex(saved.getId(), 0, plan.maxId(), plan.clipLarge(),
+                plan.clip(), plan.faces(), plan.tags(), plan.caption(), plan.ocr(), plan.translation(),
+                plan.baseCaption(), plan.detailed(), plan.community(), plan.gemma());
+        saved.setResultJson(json(Map.of("planned", count, "processed", 0, "succeeded", 0, "failed", 0)));
+        return new PendingTask(saved.getId(), count);
+    }
+
     @Async
-    public void indexPendingPhotos(Long taskId, IndexPlan plan, Long userId) {
-        runIndex(taskId, null, userId, plan, plan.caption(), plan.detailed(), null, List.of());
+    public void indexPendingPhotos(Long taskId, IndexPlan plan, long count, Long userId) {
+        runIndex(taskId, null, userId, plan, plan.caption(), plan.detailed(), null, List.of(), count);
     }
 
     @Async
@@ -221,17 +234,21 @@ public class PhotoIndexingService {
         runIndex(taskId, photoIds, userId, null, selected.contains("blip"), selected.contains("qwen_caption"), selected, List.of());
     }
 
-    private void runIndex(Long taskId, List<Long> photoIds, Long requestingUserId, IndexPlan plan, boolean advancedCaption, boolean detailed, List<String> selected, List<String> detailedModels) {
+    private void runIndex(Long taskId, List<Long> photoIds, Long userId, IndexPlan plan, boolean advancedCaption,
+            boolean detailed, List<String> selected, List<String> detailedModels) {
+        runIndex(taskId, photoIds, userId, plan, advancedCaption, detailed, selected, detailedModels, photoIds.size());
+    }
+
+    private void runIndex(Long taskId, List<Long> photoIds, Long requestingUserId, IndexPlan plan, boolean advancedCaption, boolean detailed, List<String> selected, List<String> detailedModels, long total) {
         AiTask task = aiTaskRepository.findById(taskId).orElse(null);
-        if (task == null) return;
-        activeTasks.add(taskId);
+        if (task == null || !activeTasks.add(taskId)) return;
         List<Map<String, Object>> failures = new ArrayList<>();
         long succeeded = 0;
         long failed = 0;
         long processed = 0;
         Map<String, String> stages = new LinkedHashMap<>();
-        long total = plan == null ? photoIds.size() : plan.total();
         try {
+            if (plan == null) aiTaskRepository.snapshotSelectedPhotos(taskId);
             synchronized (taskMonitor) {
                 awaitRunnable(task);
                 task.setStatus(TaskStatus.RUNNING);
@@ -243,8 +260,8 @@ public class PhotoIndexingService {
                 private java.util.Iterator<Long> batch = List.<Long>of().iterator();
                 public boolean hasNext() {
                     if (!batch.hasNext()) {
-                        batch = photoRepository.pendingIndexIds(cursor, plan.maxId(), plan.clipLarge(), plan.clip(), plan.faces(),
-                                plan.tags(), plan.caption(), plan.ocr(), plan.translation(), plan.baseCaption(), plan.detailed(), plan.community(), plan.gemma(), org.springframework.data.domain.PageRequest.of(0, 100)).iterator();
+                        batch = aiTaskRepository.pendingPhotoIds(taskId, cursor,
+                                org.springframework.data.domain.PageRequest.of(0, 100)).iterator();
                     }
                     return batch.hasNext();
                 }
@@ -257,7 +274,7 @@ public class PhotoIndexingService {
                 aiTaskRepository.savePhotoResult(taskId, id, "RUNNING", null, null);
                 Map<String, String> errors = new LinkedHashMap<>();
                 Photo photo = photoRepository.findById(id).orElse(null);
-                if (photo == null) {
+                if (photo == null || photo.getDeletedAt() != null) {
                     errors.put("photo", "照片不存在或已删除");
                 } else {
                     stages.put("storage", "pending");

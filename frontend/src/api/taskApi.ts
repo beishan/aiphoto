@@ -14,6 +14,8 @@ export interface AiTask {
 
 export type TaskPhotoStatus = 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'STOPPED' | 'UNKNOWN'
 
+export type TaskPhotoFilter = TaskPhotoStatus | 'all' | 'processed'
+
 export interface TaskPhotoResult {
   photoId: number
   filename: string | null
@@ -34,7 +36,7 @@ export const taskApi = {
       .then(response => ({ ...response, data: normalizePage(response.data) }))
   },
 
-  listPhotos(id: number, page: number, size: number, status: TaskPhotoStatus | 'all') {
+  listPhotos(id: number, page: number, size: number, status: TaskPhotoFilter) {
     return http.get<SpringPage<TaskPhotoResult>>(`/tasks/${id}/photos`, { params: { page, size, status } })
       .then(response => ({ ...response, data: normalizePage(response.data) }))
   },

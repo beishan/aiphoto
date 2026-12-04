@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Lock;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -38,15 +39,39 @@ public interface PhotoRepository extends JpaRepository<Photo, Long>, org.springf
     @Query(value = "SELECT EXISTS (SELECT 1 FROM photos WHERE deleted_at IS NULL AND large_embedding IS NOT NULL)", nativeQuery = true)
     boolean hasSemanticLargeIndex();
 
-    @Query("SELECT COUNT(p) FROM Photo p WHERE p.deletedAt IS NULL AND p.id > :afterId AND p.id <= :maxId AND ((:clip = true AND p.embedding IS NULL) OR (:clipLarge = true AND p.largeEmbedding IS NULL) OR (:faces = true AND p.facesIndexed = false) OR (:tags = true AND p.tagsIndexed = false) OR (:caption = true AND p.captionIndexed = false) OR (:ocr = true AND p.ocrIndexed = false) OR (:baseCaption = true AND p.baseCaption IS NULL) OR (:detailed = true AND p.detailedCaption IS NULL) OR (:community = true AND p.detailedCaptionAbliterated IS NULL) OR (:gemma = true AND p.detailedCaptionGemma IS NULL) OR (:translation = true AND ((p.aiCaption IS NOT NULL AND p.aiCaptionZh IS NULL) OR (p.baseCaption IS NOT NULL AND p.baseCaptionZh IS NULL))))")
+    String PENDING_INDEX_PHOTOS = """
+            FROM photos p WHERE p.deleted_at IS NULL AND p.id > :afterId AND p.id <= :maxId
+                AND ((:clip = true AND p.embedding IS NULL)
+                    OR (:clipLarge = true AND p.large_embedding IS NULL)
+                    OR (:faces = true AND p.faces_indexed = false)
+                    OR (:tags = true AND p.tags_indexed = false)
+                    OR (:caption = true AND p.caption_indexed = false)
+                    OR (:ocr = true AND p.ocr_indexed = false)
+                    OR (:baseCaption = true AND p.base_caption IS NULL)
+                    OR (:detailed = true AND p.detailed_caption IS NULL)
+                    OR (:community = true AND p.detailed_caption_abliterated IS NULL)
+                    OR (:gemma = true AND p.detailed_caption_gemma IS NULL)
+                    OR (:translation = true AND ((p.ai_caption IS NOT NULL AND p.ai_caption_zh IS NULL)
+                        OR (p.base_caption IS NOT NULL AND p.base_caption_zh IS NULL))))
+            """;
+
+    @Query(value = "SELECT COUNT(*) " + PENDING_INDEX_PHOTOS, nativeQuery = true)
     long countPendingIndex(@Param("afterId") long afterId, @Param("maxId") long maxId,
             @Param("clipLarge") boolean clipLarge, @Param("clip") boolean clip, @Param("faces") boolean faces,
-            @Param("tags") boolean tags, @Param("caption") boolean caption, @Param("ocr") boolean ocr, @Param("translation") boolean translation, @Param("baseCaption") boolean baseCaption, @Param("detailed") boolean detailed, @Param("community") boolean community, @Param("gemma") boolean gemma);
+            @Param("tags") boolean tags, @Param("caption") boolean caption, @Param("ocr") boolean ocr,
+            @Param("translation") boolean translation, @Param("baseCaption") boolean baseCaption,
+            @Param("detailed") boolean detailed, @Param("community") boolean community, @Param("gemma") boolean gemma);
 
-    @Query("SELECT p.id FROM Photo p WHERE p.deletedAt IS NULL AND p.id > :afterId AND p.id <= :maxId AND ((:clip = true AND p.embedding IS NULL) OR (:clipLarge = true AND p.largeEmbedding IS NULL) OR (:faces = true AND p.facesIndexed = false) OR (:tags = true AND p.tagsIndexed = false) OR (:caption = true AND p.captionIndexed = false) OR (:ocr = true AND p.ocrIndexed = false) OR (:baseCaption = true AND p.baseCaption IS NULL) OR (:detailed = true AND p.detailedCaption IS NULL) OR (:community = true AND p.detailedCaptionAbliterated IS NULL) OR (:gemma = true AND p.detailedCaptionGemma IS NULL) OR (:translation = true AND ((p.aiCaption IS NOT NULL AND p.aiCaptionZh IS NULL) OR (p.baseCaption IS NOT NULL AND p.baseCaptionZh IS NULL)))) ORDER BY p.id")
-    List<Long> pendingIndexIds(@Param("afterId") long afterId, @Param("maxId") long maxId,
+    @Transactional
+    @Modifying
+    @Query(value = "INSERT INTO ai_task_photo_results (task_id, photo_id, status) "
+            + "SELECT :taskId, p.id, 'PENDING' " + PENDING_INDEX_PHOTOS
+            + "ON CONFLICT (task_id, photo_id) DO NOTHING", nativeQuery = true)
+    int snapshotPendingIndex(@Param("taskId") long taskId, @Param("afterId") long afterId, @Param("maxId") long maxId,
             @Param("clipLarge") boolean clipLarge, @Param("clip") boolean clip, @Param("faces") boolean faces,
-            @Param("tags") boolean tags, @Param("caption") boolean caption, @Param("ocr") boolean ocr, @Param("translation") boolean translation, @Param("baseCaption") boolean baseCaption, @Param("detailed") boolean detailed, @Param("community") boolean community, @Param("gemma") boolean gemma, Pageable pageable);
+            @Param("tags") boolean tags, @Param("caption") boolean caption, @Param("ocr") boolean ocr,
+            @Param("translation") boolean translation, @Param("baseCaption") boolean baseCaption,
+            @Param("detailed") boolean detailed, @Param("community") boolean community, @Param("gemma") boolean gemma);
 
     @Query("SELECT p FROM Photo p WHERE p.deletedAt IS NULL AND p.inTimeline = true AND p.exifDate >= :start AND p.exifDate < :end ORDER BY p.exifDate DESC, p.id DESC")
     Page<Photo> timelineMonth(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, Pageable pageable);

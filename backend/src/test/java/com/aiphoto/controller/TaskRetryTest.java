@@ -40,17 +40,15 @@ class TaskRetryTest {
         when(auth.getName()).thenReturn("alice");
         when(users.findByUsername("alice")).thenReturn(Optional.of(user));
         when(indexing.planPendingPhotos(stages)).thenReturn(plan);
-        when(tasks.save(any(AiTask.class))).thenAnswer(call -> {
-            AiTask task = call.getArgument(0);
-            task.setId(5L);
-            return task;
-        });
+        when(indexing.preparePendingTask(any(AiTask.class), eq(plan)))
+                .thenReturn(new PhotoIndexingService.PendingTask(5L, 1));
 
         new TaskController(tasks, indexing, users, mock(PhotoRepository.class), mapper).retry(4L, auth);
 
         verify(indexing).isTaskActive(4L);
         verify(indexing).planPendingPhotos(stages);
-        verify(indexing).indexPendingPhotos(5L, plan, 3L);
+        verify(indexing).preparePendingTask(any(AiTask.class), eq(plan));
+        verify(indexing).indexPendingPhotos(5L, plan, 1L, 3L);
         verifyNoMoreInteractions(indexing);
     }
 

@@ -54,8 +54,7 @@ class PhotoIndexingServiceTest {
         when(photos.maxPhotoId()).thenReturn(1L);
         when(photos.countPendingIndex(0, 1, false, false, false, false, false, false, false, false, true, true, true))
                 .thenReturn(1L);
-        when(photos.pendingIndexIds(eq(0L), eq(1L), eq(false), eq(false), eq(false), eq(false), eq(false),
-                eq(false), eq(false), eq(false), eq(true), eq(true), eq(true), any())).thenReturn(List.of(1L));
+        when(tasks.pendingPhotoIds(eq(12L), eq(0L), any())).thenReturn(List.of(1L));
         var task = new AiTask();
         task.setId(12L);
         task.setType(AiTask.TaskType.INDEX);
@@ -75,7 +74,7 @@ class PhotoIndexingServiceTest {
 
         var plan = service.planPendingPhotos(List.of("qwen_caption", "qwen_abliterated", "gemma_caption"));
         assertThat(plan.total()).isEqualTo(1L);
-        service.indexPendingPhotos(12L, plan, 2L);
+        service.indexPendingPhotos(12L, plan, 1L, 2L);
 
         verify(client, times(2)).modelStatus();
         verify(client).communityCaption(data, "photo.jpg", null);
@@ -371,19 +370,26 @@ class PhotoIndexingServiceTest {
         var task = new AiTask(); task.setId(7L); task.setType(AiTask.TaskType.INDEX);
         when(tasks.findById(7L)).thenReturn(Optional.of(task));
         var first = java.util.stream.LongStream.rangeClosed(1, 100).boxed().toList();
-        when(photos.pendingIndexIds(eq(0L), eq(101L), eq(false), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(first);
-        when(photos.pendingIndexIds(eq(100L), eq(101L), eq(false), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(List.of(101L));
-        when(photos.pendingIndexIds(eq(101L), eq(101L), eq(false), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), any())).thenReturn(List.of());
+        when(photos.snapshotPendingIndex(7, 0, 101, false, true, false, false, false, false, false, false,
+                false, false, false)).thenReturn(101);
+        when(tasks.save(task)).thenReturn(task);
+        when(tasks.pendingPhotoIds(eq(7L), eq(0L), any())).thenReturn(first);
+        when(tasks.pendingPhotoIds(eq(7L), eq(100L), any())).thenReturn(List.of(101L));
         var mapper = new ObjectMapper();
         var service = new PhotoIndexingService(client, photos, tasks, mock(ProgressWebSocketHandler.class),
                 mock(LocalStorageService.class), mock(SettingService.class), mock(IndexResultService.class), mapper);
-        service.indexPendingPhotos(7L, new PhotoIndexingService.IndexPlan(101, 101, false, true, false, false, false, false, false, false, false), 1L);
+        var plan = new PhotoIndexingService.IndexPlan(101, 102, false, true, false, false, false,
+                false, false, false, false);
+        var pending = service.preparePendingTask(task, plan);
+        assertThat(pending.count()).isEqualTo(101);
+        assertThat(mapper.readTree(task.getResultJson()).get("planned").asInt()).isEqualTo(101);
+        service.indexPendingPhotos(pending.id(), plan, pending.count(), 1L);
         var result = mapper.readTree(task.getResultJson());
         assertThat(result.get("failed").asInt()).isEqualTo(101);
         assertThat(result.get("failures").size()).isEqualTo(100);
         assertThat(result.get("failuresTruncated").asBoolean()).isTrue();
         assertThat(task.getProgress()).isEqualTo(100);
-        verify(photos, times(3)).pendingIndexIds(anyLong(), eq(101L), eq(false), eq(true), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false), eq(false),
+        verify(tasks, times(3)).pendingPhotoIds(eq(7L), anyLong(),
                 argThat(page -> page.getPageSize() == 100 && page.getOffset() == 0));
     }
 

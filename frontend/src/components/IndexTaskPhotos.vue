@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { taskApi, type TaskPhotoResult, type TaskPhotoStatus } from '@/api/taskApi'
+import { taskApi, type TaskPhotoFilter, type TaskPhotoResult, type TaskPhotoStatus } from '@/api/taskApi'
 import { photoApi } from '@/api/photoApi'
 import { hideImages } from '@/composables/imageVisibility'
 import type { Photo, PhotoDetail } from '@/types'
 import PhotoViewer from './PhotoViewer.vue'
 
 const props = defineProps<{ taskId: number; revision: number; planned?: number; running: boolean; visible: boolean }>()
-const pageSize = 6
+const pageSizes = [6, 12, 24, 48]
+const pageSize = ref(pageSizes[0])
 const photoStatus: Record<TaskPhotoStatus, string> = {
-  PENDING: '等待处理', RUNNING: '处理中', COMPLETED: '已完成',
+  PENDING: '未处理', RUNNING: '处理中', COMPLETED: '已完成',
   FAILED: '失败', STOPPED: '已停止', UNKNOWN: '状态未记录',
 }
 const stageLabels: Record<string, string> = {
@@ -22,8 +23,9 @@ const stageLabelsByStatus: Record<string, string> = {
   pending: '等待处理', running: '处理中', completed: '本次完成',
   failed: '失败', stopped: '已停止', existing: '已有索引', disabled: '模型未启用', skipped: '无需处理',
 }
-const filters: { value: TaskPhotoStatus | 'all'; label: string }[] = [
+const filters: { value: TaskPhotoFilter; label: string }[] = [
   { value: 'all', label: '全部状态' },
+  { value: 'processed', label: '已处理' },
   ...Object.entries(photoStatus).map(([value, label]) => ({ value: value as TaskPhotoStatus, label })),
 ]
 const captionTabs = [
@@ -32,10 +34,10 @@ const captionTabs = [
   { key: 'gemma', label: 'Gemma' },
 ]
 const selectedTab = ref('base')
-const filter = ref<TaskPhotoStatus | 'all'>('all')
+const filter = ref<TaskPhotoFilter>('all')
 const page = ref(1)
 const total = ref(0)
-const pages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
+const pages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
 const entries = ref<TaskPhotoResult[]>([])
 const thumbnails = ref<Record<number, Photo>>({})
 const selectedId = ref<number | null>(null)
@@ -67,19 +69,24 @@ function parseFields(value?: string | null): Record<string, string> {
   catch { return {} }
 }
 
-function updateFilter(value: TaskPhotoStatus | 'all') {
+function updateFilter(value: TaskPhotoFilter) {
   filter.value = value
   page.value = 1
 }
 
-watch([page, filter, () => props.revision, reload, () => props.visible], async ([currentPage, status, , , visible], previous, onCleanup) => {
+function updatePageSize(size: number) {
+  pageSize.value = size
+  page.value = 1
+}
+
+watch([page, filter, pageSize, () => props.revision, reload, () => props.visible], async ([currentPage, status, size, , , visible], previous, onCleanup) => {
   if (!visible) return
   let active = true
   onCleanup(() => { active = false })
-  if (currentPage !== previous[0] || status !== previous[1] || listError.value) listLoading.value = true
+  if (currentPage !== previous[0] || status !== previous[1] || size !== previous[2] || listError.value) listLoading.value = true
   listError.value = false
   try {
-    const { data } = await taskApi.listPhotos(props.taskId, currentPage - 1, pageSize, status)
+    const { data } = await taskApi.listPhotos(props.taskId, currentPage - 1, size, status)
     if (!active) return
     total.value = data.totalElements
     if (currentPage > pages.value) {
@@ -102,9 +109,15 @@ watch([() => entries.value.map(entry => entry.photoId).join(','), hideImages], a
   onCleanup(() => { active = false })
   thumbnails.value = {}
   if (!ids || hidden) return
-  const results = await Promise.allSettled(ids.split(',').map(id => photoApi.get(Number(id))))
-  if (active) thumbnails.value = Object.fromEntries(results.flatMap(result =>
-    result.status === 'fulfilled' ? [[result.value.data.id, result.value.data]] : []))
+  const photoIds = ids.split(',').map(Number)
+  for (let offset = 0; active && offset < photoIds.length; offset += 8) {
+    const results = await Promise.allSettled(photoIds.slice(offset, offset + 8).map(id => photoApi.get(id)))
+    if (active) {
+      for (const result of results) {
+        if (result.status === 'fulfilled') thumbnails.value[result.value.data.id] = result.value.data
+      }
+    }
+  }
 })
 
 watch([selectedId, () => selected.value?.status, () => selected.value?.stagesJson, reload, () => props.visible], async ([id, , , , visible], _old, onCleanup) => {
@@ -156,7 +169,7 @@ function filename(entry: TaskPhotoResult) {
         </button>
         <p v-if="listError" class="photo-message" role="alert">读取任务照片失败。<el-button link type="primary" @click="reload++">重试</el-button></p>
         <p v-else-if="!listLoading && !entries.length" class="photo-message">
-          {{ filter !== 'all' ? '没有符合该状态的照片。' : running ? '有照片开始处理后，将在这里显示。' : '此任务没有可浏览的逐图记录。' }}
+          {{ filter !== 'all' ? '没有符合该状态的照片。' : running ? '正在准备任务照片清单。' : '此任务没有可浏览的逐图记录。' }}
         </p>
       </div>
       <nav class="photo-pager" aria-label="任务照片分页">
@@ -164,7 +177,15 @@ function filename(entry: TaskPhotoResult) {
         <span>第 {{ page }} / {{ pages }} 页</span>
         <el-button size="small" :disabled="listLoading || page >= pages" @click="page++">下一页</el-button>
       </nav>
-      <p v-if="filter === 'all' && planned && total < planned" class="photo-message">已记录 {{ total }} / {{ planned }} 张照片</p>
+      <div class="photo-page-options">
+        <el-select size="small" :model-value="pageSize" aria-label="每页照片数" class="photo-page-size" @change="updatePageSize">
+          <el-option v-for="size in pageSizes" :key="size" :label="`每页 ${size} 张`" :value="size" />
+        </el-select>
+        <span>共 {{ total }} 张</span>
+      </div>
+      <p v-if="filter === 'all' && planned && total < planned" class="photo-message">
+        {{ running ? '已列出' : '此任务已记录' }} {{ total }} / {{ planned }} 张照片
+      </p>
     </section>
 
     <section v-loading="detailLoading" class="task-photo-detail" aria-label="照片索引结果">
@@ -229,13 +250,15 @@ function filename(entry: TaskPhotoResult) {
 .photo-pane-header, .photo-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .photo-pane-header h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
 .photo-filter { width: 120px; flex-shrink: 0; }
-.photo-entries { display: grid; gap: 5px; margin: 12px 0; min-height: 48px; }
+.photo-entries { display: grid; gap: 5px; margin: 12px 0; min-height: 48px; max-height: 380px; overflow-y: auto; }
 .photo-entry { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; text-align: left; gap: 8px; padding: 6px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text-primary); cursor: pointer; }
 .photo-entry:is(:hover, :focus-visible, .selected) { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 .photo-entry img, .photo-placeholder { width: 52px; height: 38px; object-fit: cover; border-radius: 5px; }
 .photo-placeholder { display: grid; place-items: center; background: var(--bg-secondary); color: var(--text-secondary); font-size: 11px; }
 .photo-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.photo-pager, .photo-message { color: var(--text-secondary); font-size: 13px; }
+.photo-page-options { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
+.photo-page-size { width: 105px; }
+.photo-pager, .photo-page-options, .photo-message { color: var(--text-secondary); font-size: 13px; }
 .photo-preview { display: block; width: 100%; padding: 0; margin-top: 12px; background: var(--bg-tertiary); border: 0; border-radius: 9px; overflow: hidden; cursor: zoom-in; }
 .photo-preview img { display: block; width: 100%; height: clamp(130px, 22vh, 235px); object-fit: contain; }
 .photo-results h4 { margin: 14px 0 8px; }
