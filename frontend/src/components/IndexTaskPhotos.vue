@@ -50,6 +50,11 @@ const viewer = ref(false)
 const previewPhotos = computed<Photo[]>(() => photo.value ? [{ ...photo.value, tags: photo.value.tags.map(tag => tag.name) }] : [])
 const stages = computed(() => parseFields(selected.value?.stagesJson))
 const errors = computed(() => parseFields(selected.value?.errorsJson))
+const ocrLines = computed(() => (photo.value?.ocrText ?? '')
+  .split(/\r\n|[\r\n]/)
+  .map(line => line.trim())
+  .filter(Boolean))
+const ocrPreview = computed(() => ocrLines.value.join(' '))
 const captions = computed(() => ({
   base: photo.value?.baseCaptionZh || photo.value?.baseCaption,
   blip: photo.value?.aiCaptionZh || photo.value?.aiCaption,
@@ -190,7 +195,10 @@ function filename(entry: TaskPhotoResult) {
               <el-tag v-for="tag in photo.tags.filter(tag => tag.source === 'AI')" :key="tag.id" size="small">{{ tag.name }}</el-tag>
             </div>
             <p class="photo-message">人脸 {{ photo.faceCount ?? '—' }} 张<span v-if="photo.people.length"> · {{ photo.people.map(person => person.name || `人物 #${person.id}`).join('、') }}</span></p>
-            <p v-if="photo.ocrText" class="caption-text">OCR：{{ photo.ocrText }}</p>
+            <details v-if="ocrLines.length" :key="photo.id" class="photo-ocr">
+              <summary>OCR 文字<span class="ocr-preview"> · {{ ocrPreview }}</span></summary>
+              <p class="ocr-text" tabindex="0" aria-label="OCR 识别文字">{{ ocrLines.join('\n') }}</p>
+            </details>
             <h4>已保存的描述</h4>
             <el-tabs v-model="selectedTab" aria-label="描述模型">
               <el-tab-pane v-for="tab in captionTabs" :key="tab.key" :label="tab.label" :name="tab.key">
@@ -232,6 +240,28 @@ function filename(entry: TaskPhotoResult) {
 .photo-preview img { display: block; width: 100%; height: clamp(130px, 22vh, 235px); object-fit: contain; }
 .photo-results h4 { margin: 14px 0 8px; }
 .photo-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.photo-ocr {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--separator);
+  border-radius: 8px;
+}
+.photo-ocr summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ocr-preview { color: var(--text-secondary); }
+.photo-ocr[open] .ocr-preview { display: none; }
+.ocr-text {
+  max-height: 10rem;
+  overflow: auto;
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
 .caption-text, .photo-errors dd { white-space: pre-wrap; overflow-wrap: anywhere; }
 .caption-text { margin: 8px 0; line-height: 1.6; }
 .photo-errors { color: var(--el-color-danger); }
