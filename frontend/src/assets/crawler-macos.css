@@ -1,8 +1,6 @@
 /* Collection workspaces use the same materials as the macOS 26 app shell.
    Keep these rules global so dialogs teleported to body retain the theme. */
 [data-theme="macos26"] .crawler-controls {
-  --crawler-action-text: #0064d1;
-  --crawler-danger-text: #bc2824;
   --collection-fill: rgba(255, 255, 255, .42);
   --collection-line: rgba(79, 104, 143, .13);
   --collection-glass: linear-gradient(145deg, rgba(255, 255, 255, .72), rgba(244, 249, 255, .48));
@@ -115,62 +113,6 @@
   font-size: 12px;
 }
 
-[data-theme="macos26"] .crawler-controls .el-button.el-button {
-  min-height: 32px;
-  border-radius: 999px;
-  border-color: rgba(255, 255, 255, .84);
-  background: rgba(255, 255, 255, .68);
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 550;
-  box-shadow: 0 1px 3px rgba(35, 58, 91, .07), inset 0 1px 0 rgba(255, 255, 255, .9);
-  transition: background .16s ease, box-shadow .16s ease;
-}
-[data-theme="macos26"] .crawler-controls .el-button.el-button:hover:not(.is-disabled) {
-  background: rgba(255, 255, 255, .94);
-  border-color: rgba(255, 255, 255, .98);
-  color: var(--text-primary);
-  box-shadow: 0 2px 7px rgba(35, 58, 91, .12);
-}
-[data-theme="macos26"] .crawler-controls .el-button.el-button--primary:not(.is-link):not(.is-text):not(.is-plain) {
-  border-color: rgba(0, 100, 220, .3);
-  background: linear-gradient(#168cff, #0073ed);
-  color: #fff;
-  box-shadow: 0 2px 5px rgba(0, 105, 226, .17), inset 0 1px 0 rgba(255, 255, 255, .24);
-}
-[data-theme="macos26"] .crawler-controls .el-button.el-button--primary.is-plain {
-  border-color: rgba(0, 122, 255, .12);
-  background: rgba(0, 122, 255, .075);
-  color: var(--crawler-action-text);
-}
-[data-theme="macos26"] .crawler-controls .el-button.el-button--danger {
-  background: rgba(217, 45, 40, .075);
-  border-color: rgba(217, 45, 40, .1);
-  color: var(--crawler-danger-text);
-}
-[data-theme="macos26"] .crawler-controls .el-button:is(.is-link, .is-text) {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-}
-[data-theme="macos26"] .crawler-controls .el-button--primary:is(.is-link, .is-text) { color: var(--crawler-action-text); }
-[data-theme="macos26"] .crawler-controls .el-button.el-button--primary.is-plain:hover:not(.is-disabled) {
-  background: rgba(0, 122, 255, .13);
-  color: var(--crawler-action-text);
-}
-[data-theme="macos26"] .crawler-controls .el-button.el-button--danger:hover:not(.is-disabled) {
-  background: rgba(217, 45, 40, .13);
-  color: var(--crawler-danger-text);
-}
-[data-theme="macos26"] .crawler-controls .el-button.el-button.is-disabled:not(.is-link):not(.is-text) {
-  opacity: 1 !important;
-  background: rgba(255, 255, 255, .36);
-  border-color: var(--collection-line);
-  color: var(--text-secondary);
-  box-shadow: none;
-  cursor: not-allowed;
-}
-
 [data-theme="macos26"] .crawler-controls .el-table {
   --el-table-bg-color: transparent;
   --el-table-tr-bg-color: transparent;
@@ -271,6 +213,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-theme="macos26"] .crawler-controls .site-card,
-  [data-theme="macos26"] .crawler-controls .el-button { transition: none; }
+  [data-theme="macos26"] .crawler-controls .site-card { transition: none; }
 }

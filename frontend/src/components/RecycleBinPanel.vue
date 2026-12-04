@@ -181,7 +181,7 @@ onMounted(loadTrash)
           <span v-if="isSelected(photo.id)" class="selected-overlay"><el-icon><Check /></el-icon></span>
         </div>
         <div v-if="viewMode === 'list'" class="trash-copy"><strong>{{ photo.originalFilename || `照片 #${photo.id}` }}</strong><small>{{ photo.deletedAt ? new Date(photo.deletedAt).toLocaleString('zh-CN') : '' }}</small></div>
-        <div class="trash-actions"><el-button type="primary" text size="small" @click.stop="restore(photo)">恢复</el-button><el-button type="danger" text size="small" @click.stop="remove(photo)">删除</el-button></div>
+        <div class="trash-actions"><el-button type="primary" plain size="small" @click.stop="restore(photo)">恢复</el-button><el-button type="danger" plain size="small" @click.stop="remove(photo)">删除</el-button></div>
       </article>
     </div>
     <el-pagination v-if="total > pageSize" v-model:current-page="page" small layout="prev, pager, next" :page-size="pageSize" :total="total" @current-change="loadTrash" />
@@ -253,28 +253,6 @@ onMounted(loadTrash)
   border-radius: 8px;
   box-shadow: none;
   font-weight: 600;
-}
-
-.trash-bulk-actions :deep(.el-button--primary.is-plain) {
-  --el-button-text-color: #fff;
-  --el-button-bg-color: var(--accent);
-  --el-button-border-color: var(--accent);
-  --el-button-hover-text-color: #fff;
-  --el-button-hover-bg-color: color-mix(in srgb, var(--accent) 84%, #000);
-  --el-button-hover-border-color: color-mix(in srgb, var(--accent) 84%, #000);
-}
-
-.trash-bulk-actions :deep(.el-button--danger.is-plain) {
-  --el-button-text-color: #fff;
-  --el-button-bg-color: var(--danger);
-  --el-button-border-color: var(--danger);
-  --el-button-hover-text-color: #fff;
-  --el-button-hover-bg-color: color-mix(in srgb, var(--danger) 84%, #000);
-  --el-button-hover-border-color: color-mix(in srgb, var(--danger) 84%, #000);
-}
-
-.trash-bulk-actions :deep(.el-button.is-text) {
-  color: var(--text-secondary);
 }
 
 .trash-list {
@@ -384,16 +362,6 @@ onMounted(loadTrash)
   font-weight: 600;
 }
 
-.trash-actions :deep(.el-button--primary.is-text) {
-  background: var(--accent);
-  color: #fff;
-}
-
-.trash-actions :deep(.el-button--danger.is-text) {
-  background: var(--danger);
-  color: #fff;
-}
-
 .is-card {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 9px;
@@ -439,19 +407,6 @@ onMounted(loadTrash)
   min-width: 0;
   height: 24px;
   padding: 0 6px;
-  border: 1px solid rgba(255, 255, 255, .7);
-  box-shadow: none;
-  backdrop-filter: none;
-}
-
-.is-card .trash-actions :deep(.el-button--primary.is-text) {
-  background: var(--accent);
-  color: #fff;
-}
-
-.is-card .trash-actions :deep(.el-button--danger.is-text) {
-  background: var(--danger);
-  color: #fff;
 }
 
 .recycle-panel :deep(.el-pagination) {
