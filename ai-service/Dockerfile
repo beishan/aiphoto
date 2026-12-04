@@ -2,20 +2,31 @@ ARG AI_BASE_IMAGE=docker.m.daocloud.io/pytorch/pytorch:2.3.0-cuda12.1-cudnn8-run
 
 FROM docker.m.daocloud.io/nvidia/cuda:12.1.1-devel-ubuntu22.04 AS llama-builder
 ARG LLAMA_CPP_VERSION=b7200
-RUN apt-get update && apt-get install -y --no-install-recommends cmake curl ca-certificates g++ && \
+RUN apt-get update && apt-get install -y --no-install-recommends ccache cmake curl ca-certificates g++ && \
     curl -fL --retry 3 "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/tags/${LLAMA_CPP_VERSION}" \
-      -o /tmp/llama.tar.gz && mkdir /src && tar -xzf /tmp/llama.tar.gz -C /src --strip-components=1
-RUN cmake -S /src -B /tmp/llama-cpu -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-      -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON && \
+      -o /tmp/llama.tar.gz && mkdir /src && tar -xzf /tmp/llama.tar.gz -C /src --strip-components=1 && \
+    rm -f /tmp/llama.tar.gz && rm -rf /var/lib/apt/lists/*
+
+# Reuse completed objects even when the previous build was interrupted.
+ENV CCACHE_DIR=/root/.cache/ccache CCACHE_COMPILERCHECK=content
+RUN --mount=type=cache,id=aiphoto-llama-ccache,target=/root/.cache/ccache \
+    cmake -S /src -B /tmp/llama-cpu -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+      -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+      -DGGML_CCACHE=OFF -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON && \
     cmake --build /tmp/llama-cpu --target llama-mtmd-cli llama-server --parallel 2 && \
     install /tmp/llama-cpu/bin/llama-mtmd-cli /usr/local/bin/llama-mtmd-cpu && \
-    install /tmp/llama-cpu/bin/llama-server /usr/local/bin/llama-server-cpu
-RUN cmake -S /src -B /tmp/llama-cuda -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-      -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON \
+    install /tmp/llama-cpu/bin/llama-server /usr/local/bin/llama-server-cpu && \
+    rm -rf /tmp/llama-cpu
+RUN --mount=type=cache,id=aiphoto-llama-ccache,target=/root/.cache/ccache \
+    cmake -S /src -B /tmp/llama-cuda -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+      -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+      -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache \
+      -DGGML_CCACHE=OFF -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON \
       -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="75;80;86;89" && \
     cmake --build /tmp/llama-cuda --target llama-mtmd-cli llama-server --parallel 2 && \
     install /tmp/llama-cuda/bin/llama-mtmd-cli /usr/local/bin/llama-mtmd-cuda && \
-    install /tmp/llama-cuda/bin/llama-server /usr/local/bin/llama-server-cuda
+    install /tmp/llama-cuda/bin/llama-server /usr/local/bin/llama-server-cuda && \
+    rm -rf /tmp/llama-cuda && ccache --show-stats
 
 FROM ${AI_BASE_IMAGE}
 
@@ -58,7 +69,7 @@ RUN ldconfig && llama-mtmd-cpu --help >/dev/null && \
 
 # Keep release metadata after the expensive dependency layer. Changing only the
 # application version must not invalidate downloaded and installed Python packages.
-ARG APP_VERSION=0.26.127
+ARG APP_VERSION=0.26.128
 ENV APP_VERSION=${APP_VERSION}
 LABEL com.aiphoto.managed="true" \
       com.aiphoto.storage-migration="true" \
