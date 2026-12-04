@@ -9,6 +9,7 @@ import logging
 import os
 from pathlib import Path
 from threading import RLock
+from time import monotonic
 from typing import Any
 from contextlib import contextmanager
 from model_validation import validate_model_path
@@ -43,6 +44,8 @@ class ModelManager:
             1, int(os.environ.get("AI_MAX_LOADED_MODELS", default_capacity))
         )
         self.load_order: list[str] = []
+        self.phase_model: str | None = None
+        self.phase_deadline = 0.0
         self.config = self._load_config()
         self.loaded_root = self.root
         self._status_snapshot = self._build_status()
@@ -214,7 +217,15 @@ class ModelManager:
     def use(self, name: str):
         """Keep a model resident until inference ends, including concurrent reloads."""
         with self.lock:
-            model = self.get(name)
+            if name == self.phase_model:
+                if monotonic() >= self.phase_deadline:
+                    self.prepare(name)
+                else:
+                    self.phase_deadline = monotonic() + 900
+            # Report a failed Gemma load for the rest of this phase instead of
+            # retrying the same allocation for every photo.
+            lazy = not (name == self.phase_model == "gemma_caption" and self.errors[name])
+            model = self.get(name, lazy=lazy)
             self._status_snapshot = self._build_status()
             try:
                 yield model
@@ -222,7 +233,14 @@ class ModelManager:
                 self._status_snapshot = self._build_status()
 
     def _make_room(self, requested_name: str) -> None:
-        while sum(model is not None for model in self.models.values()) >= self.max_loaded_models:
+        if requested_name == "gemma_caption":
+            for name in list(self.load_order):
+                self._unload(name)
+        elif self.models["gemma_caption"] is not None:
+            self._unload("gemma_caption")
+        # Expire the limit if the indexing worker disappears without releasing its phase.
+        capacity = 1 if monotonic() < self.phase_deadline else self.max_loaded_models
+        while sum(model is not None for model in self.models.values()) >= capacity:
             victim = next(
                 (name for name in self.load_order if name != requested_name), None
             )
@@ -236,8 +254,40 @@ class ModelManager:
             self.load_order.remove(name)
         self.load_order.append(name)
 
+    def prepare(self, name: str) -> None:
+        if name not in MODEL_TYPES:
+            raise ValueError(f"不支持的模型类型: {name}")
+        with self.lock:
+            self.phase_model = name
+            self.phase_deadline = monotonic() + 900
+            self.errors[name] = None
+            for loaded in list(self.load_order):
+                if loaded != name:
+                    self._unload(loaded)
+            self._status_snapshot = self._build_status()
+
+    def release(self, name: str) -> None:
+        if name not in MODEL_TYPES:
+            raise ValueError(f"不支持的模型类型: {name}")
+        with self.lock:
+            if name == self.phase_model:
+                self.phase_model = None
+                self.phase_deadline = 0.0
+            if self.models[name] is not None:
+                self._unload(name)
+            self._status_snapshot = self._build_status()
+
+    def close(self) -> None:
+        with self.lock:
+            for name in list(self.load_order):
+                self._unload(name)
+
     def _unload(self, name: str) -> None:
+        model = self.models[name]
         self.models[name] = None
+        if name == "gemma_caption" and model is not None:
+            model.close()
+        del model
         if name in self.load_order:
             self.load_order.remove(name)
         gc.collect()

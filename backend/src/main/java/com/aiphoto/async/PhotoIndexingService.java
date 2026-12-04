@@ -11,6 +11,7 @@ import com.aiphoto.service.SettingService;
 import com.aiphoto.storage.LocalStorageService;
 import com.aiphoto.websocket.ProgressWebSocketHandler;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
@@ -52,6 +53,8 @@ public class PhotoIndexingService {
         return activeTasks.contains(id);
     }
 
+    private final java.util.concurrent.locks.ReentrantLock indexingLock =
+            new java.util.concurrent.locks.ReentrantLock(true);
     private volatile boolean shuttingDown;
 
     @EventListener(ContextClosedEvent.class)
@@ -310,12 +313,16 @@ public class PhotoIndexingService {
         AiTask task = aiTaskRepository.findById(taskId).orElse(null);
         if (!canStart(task) || !activeTasks.add(taskId)) return;
         boolean interrupted = false;
+        boolean locked = false;
+        String activePhase = null;
         List<Map<String, Object>> failures = new ArrayList<>();
         long succeeded = 0;
         long failed = 0;
         long processed = 0;
         Map<String, String> stages = new LinkedHashMap<>();
         try {
+            indexingLock.lockInterruptibly();
+            locked = true;
             if (plan == null) aiTaskRepository.snapshotSelectedPhotos(taskId);
             if (recovering) {
                 if (plan != null && task.getIndexPlanJson() == null) task.setIndexPlanJson(json(plan));
@@ -341,186 +348,215 @@ public class PhotoIndexingService {
                 aiTaskRepository.save(task);
             }
             var models = aiServiceClient.modelStatus();
-            java.util.Iterator<Long> ids = plan == null && !recovering ? photoIds.iterator() : new java.util.Iterator<>() {
-                private long cursor = 0;
-                private java.util.Iterator<Long> batch = List.<Long>of().iterator();
-                public boolean hasNext() {
-                    if (!batch.hasNext()) {
-                        batch = aiTaskRepository.pendingPhotoIds(taskId, cursor,
-                                PageRequest.of(0, 100)).iterator();
-                    }
-                    return batch.hasNext();
-                }
-                public Long next() { Long id = batch.next(); cursor = id; return id; }
-            };
-            while (ids.hasNext()) {
-                awaitRunnable(task);
-                stages.clear();
-                Long id = ids.next();
-                aiTaskRepository.savePhotoResult(taskId, id, "RUNNING", null, null);
-                Map<String, String> errors = new LinkedHashMap<>();
-                Photo photo = photoRepository.findById(id).orElse(null);
-                if (photo == null || photo.getDeletedAt() != null) {
-                    errors.put("photo", "照片不存在或已删除");
-                } else {
-                    stages.put("storage", "pending");
-                    stages.put("clip_large", plan != null && !plan.clipLarge() ? "skipped"
-                            : stageStatus(models.enabled("clip_large"), photo.getLargeEmbedding() != null));
-                    stages.put("clip", plan != null && !plan.clip() ? "skipped"
-                            : stageStatus(models.enabled("clip"), photo.getEmbedding() != null));
-                    stages.put("insightface", plan != null && !plan.faces() ? "skipped"
-                            : stageStatus(models.enabled("insightface"), photo.isFacesIndexed()));
-                    stages.put("yolo", plan != null && !plan.tags() ? "skipped"
-                            : stageStatus(models.enabled("yolo"), photo.isTagsIndexed()));
-                    stages.put("ocr", plan != null && !plan.ocr() ? "skipped"
-                            : stageStatus(models.enabled("ocr"), photo.isOcrIndexed()));
-                    stages.put("blip_base", plan != null && !plan.baseCaption() ? "skipped"
-                            : stageStatus(models.enabled("blip_base"), photo.getBaseCaption() != null));
-                    stages.put("blip", advancedCaption
-                            ? stageStatus(models.enabled("blip"), photo.isCaptionIndexed()) : "skipped");
-                    if (detailed) stages.put("qwen_caption", stageStatus(plan == null || models.enabled("qwen_caption"),
-                            photo.getDetailedCaption() != null));
-                    if ((selected != null && selected.contains("qwen_abliterated")) || detailedModels.contains("qwen_abliterated") || (plan != null && plan.community())) {
-                        stages.put("qwen_abliterated", stageStatus(models.enabled("qwen_abliterated"), selected == null && photo.getDetailedCaptionAbliterated() != null));
-                    }
-                    if ((selected != null && selected.contains("gemma_caption")) || detailedModels.contains("gemma_caption") || (plan != null && plan.gemma())) {
-                        stages.put("gemma_caption", stageStatus(models.enabled("gemma_caption"), selected == null && photo.getDetailedCaptionGemma() != null));
-                    }
-                    boolean translate = selected == null && (plan == null || plan.translation())
-                            && models.enabled("translation");
-                    if (translate) {
-                        stages.put("translation", stageStatus(true, photo.getAiCaptionZh() != null));
-                    }
-                    if (selected != null) {
-                        stages.replaceAll((key, status) -> key.equals("storage") || selected.contains(key) ? status : "skipped");
-                        if (selected.contains("qwen_caption")) {
-                            stages.put("qwen_caption", stageStatus(models.enabled("qwen_caption"), false));
+            boolean isolatePhases = plan != null || total > 1;
+            var phases = new ArrayList<>(List.of("insightface", "yolo", "clip_large", "clip", "ocr",
+                    "blip_base", "blip", "qwen_caption", "qwen_abliterated", "translation", "gemma_caption"));
+            phases.removeIf(phase -> selected != null ? !selected.contains(phase) : switch (phase) {
+                case "insightface" -> plan != null && !plan.faces();
+                case "yolo" -> plan != null && !plan.tags();
+                case "clip_large" -> plan != null && !plan.clipLarge();
+                case "clip" -> plan != null && !plan.clip();
+                case "ocr" -> plan != null && !plan.ocr();
+                case "blip_base" -> plan != null && !plan.baseCaption();
+                case "blip" -> !advancedCaption;
+                case "qwen_caption" -> !detailed;
+                case "qwen_abliterated" -> !detailedModels.contains(phase) && (plan == null || !plan.community());
+                case "gemma_caption" -> !detailedModels.contains(phase) && (plan == null || !plan.gemma());
+                case "translation" -> (plan != null && !plan.translation()) || !models.enabled(phase);
+                default -> false;
+            });
+            if (selected == null && plan == null) {
+                phases.removeIf(phase -> !models.enabled(phase) && !phase.equals("qwen_caption"));
+            }
+            if (phases.isEmpty()) phases.add("storage");
+            for (int phaseIndex = 0; phaseIndex < phases.size(); phaseIndex++) {
+                String phase = phases.get(phaseIndex);
+                boolean lastPhase = phaseIndex == phases.size() - 1;
+                long phaseProcessed = processed;
+                var ids = plan == null && !recovering ? photoIds.iterator() : pendingPhotos(taskId);
+                while (ids.hasNext()) {
+                    awaitRunnable(task);
+                    stages.clear();
+                    Long id = ids.next();
+                    var previous = aiTaskRepository.pendingPhotoResult(taskId, id);
+                    String savedStages = previous == null ? null : previous.getStagesJson();
+                    String savedErrors = previous == null ? null : previous.getErrorsJson();
+                    Map<String, String> previousStages = readStageMap(savedStages);
+                    Map<String, String> errors = readStageMap(savedErrors);
+                    aiTaskRepository.savePhotoResult(taskId, id, "RUNNING", savedStages, savedErrors);
+                    task.setProgress((int) Math.min(99, 100.0 *
+                            (phaseIndex + (double) phaseProcessed / Math.max(1, total)) / phases.size()));
+                    Photo photo = photoRepository.findById(id).orElse(null);
+                    if (photo == null || photo.getDeletedAt() != null) {
+                        errors.put("photo", "照片不存在或已删除");
+                    } else {
+                        boolean phaseRecorded = previousStages.containsKey(phase)
+                                && !List.of("pending", "running", "stopped").contains(previousStages.get(phase));
+                        boolean translate = phase.equals("translation") && !phaseRecorded;
+                        if (!phaseRecorded && !phase.equals("storage")) {
+                            boolean indexed = switch (phase) {
+                                case "clip_large" -> photo.getLargeEmbedding() != null;
+                                case "clip" -> photo.getEmbedding() != null;
+                                case "insightface" -> photo.isFacesIndexed();
+                                case "yolo" -> photo.isTagsIndexed();
+                                case "ocr" -> photo.isOcrIndexed();
+                                case "blip_base" -> photo.getBaseCaption() != null;
+                                case "blip" -> photo.isCaptionIndexed();
+                                case "qwen_caption" -> selected == null && photo.getDetailedCaption() != null;
+                                case "qwen_abliterated" -> selected == null && photo.getDetailedCaptionAbliterated() != null;
+                                case "gemma_caption" -> selected == null && photo.getDetailedCaptionGemma() != null;
+                                case "translation" -> photo.getAiCaptionZh() != null;
+                                default -> false;
+                            };
+                            boolean enabled = models.enabled(phase)
+                                    || (phase.equals("qwen_caption") && plan == null && selected == null);
+                            stages.put(phase, stageStatus(enabled, indexed));
                         }
-                    }
-                    try {
-                        boolean needsImage = List.of("clip", "clip_large", "insightface", "yolo", "ocr", "blip_base", "blip", "qwen_caption", "qwen_abliterated", "gemma_caption").stream()
-                                .anyMatch(key -> "pending".equals(stages.get(key)));
-                        if (needsImage) {
-                            report(task, total, processed, succeeded, failed, id, photo.getOriginalFilename(),
-                                    "读取文件", "storage", stages, failures);
-                        }
-                        byte[] data = needsImage ? storageService.downloadBytes(photo.getFilePath()) : null;
-                        stages.put("storage", needsImage ? "completed" : "skipped");
-                        String filename = photo.getOriginalFilename();
-                        if ("pending".equals(stages.get("clip_large"))) {
-                            report(task, total, processed, succeeded, failed, id, filename, "生成增强语义向量", "clip_large", stages, failures);
-                            stage(errors, stages, "clip_large", () -> resultService.saveLargeEmbedding(id,
-                                    aiServiceClient.embedLarge(data, filename).getEmbedding()));
-                        }
-                        if ("pending".equals(stages.get("clip"))) {
-                            report(task, total, processed, succeeded, failed, id, filename, "生成语义向量", "clip", stages, failures);
-                            stage(errors, stages, "clip", () -> resultService.saveEmbedding(id,
-                                    aiServiceClient.embed(data, filename).getEmbedding()));
-                        }
-                        if ("pending".equals(stages.get("insightface"))) {
-                            report(task, total, processed, succeeded, failed, id, filename, "检测和识别人脸", "insightface", stages, failures);
-                            stage(errors, stages, "insightface", () -> {
-                                Long settingsUser = photo.getAiOwnerId() == null ? requestingUserId : photo.getAiOwnerId();
-                                String value = settingsUser == null ? null : settingService.getSetting(
-                                        settingsUser, "ai_face_cluster_threshold");
-                                double distance = AiThresholds.distance(AiThresholds.similarity(value, 0.5));
-                                resultService.saveFaces(id, aiServiceClient.detectFaces(data, filename), distance);
-                            });
-                        }
-                        if ("pending".equals(stages.get("yolo"))) {
-                            report(task, total, processed, succeeded, failed, id, filename, "检测物体和生成标签", "yolo", stages, failures);
-                            stage(errors, stages, "yolo", () -> resultService.saveTags(id,
-                                    aiServiceClient.classify(data, filename)));
-                        }
-                        if ("pending".equals(stages.get("ocr"))) {
-                            report(task, total, processed, succeeded, failed, id, filename, "OCR 文字识别", "ocr", stages, failures);
-                            stage(errors, stages, "ocr", () -> resultService.saveOcr(id,
-                                    aiServiceClient.recognizeText(data, filename).text()));
-                        }
-                        if ("pending".equals(stages.get("blip_base"))) {
-                            report(task, total, processed, succeeded, failed, id, filename, "生成基础描述", "blip_base", stages, failures);
-                            stage(errors, stages, "blip_base", () -> resultService.saveBaseCaption(id,
-                                    aiServiceClient.baseCaption(data, filename).getCaption()));
-                        }
-                        if ("pending".equals(stages.get("blip"))) {
-                            report(task, total, processed, succeeded, failed, id, filename, "生成高级描述", "blip", stages, failures);
-                            stage(errors, stages, "blip", () -> resultService.saveCaption(id,
-                                    aiServiceClient.caption(data, filename).getCaption()));
-                        }
-                        if ("pending".equals(stages.get("qwen_caption"))) {
-                            report(task, total, processed, succeeded, failed, id, filename, "生成详细描述", "qwen_caption", stages, failures);
-                            stage(errors, stages, "qwen_caption", () -> {
-                                String caption = aiServiceClient.detailedCaption(data, filename,
-                                        requestingUserId == null ? null : settingService.getSetting(
-                                                requestingUserId, "ai_detailed_caption_prompt")).getCaption();
-                                if (selected == null) resultService.saveDetailedCaption(id, caption);
-                                else resultService.saveDetailedCaption(id, caption, true);
-                            });
-                        }
-                        if ("pending".equals(stages.get("qwen_abliterated"))) {
-                            report(task, total, processed, succeeded, failed, id, filename, "生成社区版详细描述", "qwen_abliterated", stages, failures);
-                            stage(errors, stages, "qwen_abliterated", () -> resultService.saveCommunityCaption(id,
-                                    aiServiceClient.communityCaption(data, filename, requestingUserId == null ? null
-                                            : settingService.getSetting(requestingUserId, "ai_qwen_abliterated_prompt")).getCaption()));
-                        }
-                        if ("pending".equals(stages.get("gemma_caption"))) {
-                            report(task, total, processed, succeeded, failed, id, filename, "生成 Gemma 详细描述", "gemma_caption", stages, failures);
-                            stage(errors, stages, "gemma_caption", () -> resultService.saveGemmaCaption(id,
-                                    aiServiceClient.gemmaCaption(data, filename, requestingUserId == null ? null
-                                            : settingService.getSetting(requestingUserId, "ai_gemma_caption_prompt")).getCaption()));
-                        }
-                        if (translate && photo.getBaseCaptionZh() == null) {
-                            Photo saved = "completed".equals(stages.get("blip_base"))
-                                    ? photoRepository.findById(id).orElse(photo) : photo;
-                            String caption = saved.getBaseCaption();
-                            if (caption != null && !caption.isBlank()) {
-                                report(task, total, processed, succeeded, failed, id, filename, "翻译基础描述", "translation_base", stages, failures);
-                                stage(errors, stages, "translation_base", () -> resultService.saveBaseCaptionTranslation(
-                                        id, caption, aiServiceClient.translateCaption(caption)));
+                        try {
+                            boolean needsImage = !phase.equals("translation") && "pending".equals(stages.get(phase));
+                            if (isolatePhases && activePhase == null && (needsImage || translate)) {
+                                aiServiceClient.prepareModel(phase);
+                                activePhase = phase;
                             }
-                        }
-                        if (translate && photo.getAiCaptionZh() == null) {
-                            Photo saved = "completed".equals(stages.get("blip"))
-                                    ? photoRepository.findById(id).orElse(photo) : photo;
-                            String caption = saved.getAiCaption();
-                            if (caption != null && !caption.isBlank()) {
-                                report(task, total, processed, succeeded, failed, id, filename, "翻译图片描述", "translation", stages, failures);
-                                stage(errors, stages, "translation", () -> resultService.saveCaptionTranslation(
-                                        id, caption, aiServiceClient.translateCaption(caption)));
+                            if (needsImage) {
+                                report(task, total, processed, succeeded, failed, id, photo.getOriginalFilename(),
+                                        "读取文件", "storage", stages, failures);
+                            }
+                            byte[] data = needsImage ? storageService.downloadBytes(photo.getFilePath()) : null;
+                            if (needsImage && !"failed".equals(previousStages.get("storage"))) {
+                                stages.put("storage", "completed");
                             } else {
+                                stages.remove("storage");
+                            }
+                            String filename = photo.getOriginalFilename();
+                            if ("pending".equals(stages.get("clip_large"))) {
+                                report(task, total, processed, succeeded, failed, id, filename, "生成增强语义向量", "clip_large", stages, failures);
+                                stage(errors, stages, "clip_large", () -> resultService.saveLargeEmbedding(id,
+                                        aiServiceClient.embedLarge(data, filename).getEmbedding()));
+                            }
+                            if ("pending".equals(stages.get("clip"))) {
+                                report(task, total, processed, succeeded, failed, id, filename, "生成语义向量", "clip", stages, failures);
+                                stage(errors, stages, "clip", () -> resultService.saveEmbedding(id,
+                                        aiServiceClient.embed(data, filename).getEmbedding()));
+                            }
+                            if ("pending".equals(stages.get("insightface"))) {
+                                report(task, total, processed, succeeded, failed, id, filename, "检测和识别人脸", "insightface", stages, failures);
+                                stage(errors, stages, "insightface", () -> {
+                                    Long settingsUser = photo.getAiOwnerId() == null ? requestingUserId : photo.getAiOwnerId();
+                                    String value = settingsUser == null ? null : settingService.getSetting(
+                                            settingsUser, "ai_face_cluster_threshold");
+                                    double distance = AiThresholds.distance(AiThresholds.similarity(value, 0.5));
+                                    resultService.saveFaces(id, aiServiceClient.detectFaces(data, filename), distance);
+                                });
+                            }
+                            if ("pending".equals(stages.get("yolo"))) {
+                                report(task, total, processed, succeeded, failed, id, filename, "检测物体和生成标签", "yolo", stages, failures);
+                                stage(errors, stages, "yolo", () -> resultService.saveTags(id,
+                                        aiServiceClient.classify(data, filename)));
+                            }
+                            if ("pending".equals(stages.get("ocr"))) {
+                                report(task, total, processed, succeeded, failed, id, filename, "OCR 文字识别", "ocr", stages, failures);
+                                stage(errors, stages, "ocr", () -> resultService.saveOcr(id,
+                                        aiServiceClient.recognizeText(data, filename).text()));
+                            }
+                            if ("pending".equals(stages.get("blip_base"))) {
+                                report(task, total, processed, succeeded, failed, id, filename, "生成基础描述", "blip_base", stages, failures);
+                                stage(errors, stages, "blip_base", () -> resultService.saveBaseCaption(id,
+                                        aiServiceClient.baseCaption(data, filename).getCaption()));
+                            }
+                            if ("pending".equals(stages.get("blip"))) {
+                                report(task, total, processed, succeeded, failed, id, filename, "生成高级描述", "blip", stages, failures);
+                                stage(errors, stages, "blip", () -> resultService.saveCaption(id,
+                                        aiServiceClient.caption(data, filename).getCaption()));
+                            }
+                            if ("pending".equals(stages.get("qwen_caption"))) {
+                                report(task, total, processed, succeeded, failed, id, filename, "生成详细描述", "qwen_caption", stages, failures);
+                                stage(errors, stages, "qwen_caption", () -> {
+                                    String caption = aiServiceClient.detailedCaption(data, filename,
+                                            requestingUserId == null ? null : settingService.getSetting(
+                                                    requestingUserId, "ai_detailed_caption_prompt")).getCaption();
+                                    if (selected == null) resultService.saveDetailedCaption(id, caption);
+                                    else resultService.saveDetailedCaption(id, caption, true);
+                                });
+                            }
+                            if ("pending".equals(stages.get("qwen_abliterated"))) {
+                                report(task, total, processed, succeeded, failed, id, filename, "生成社区版详细描述", "qwen_abliterated", stages, failures);
+                                stage(errors, stages, "qwen_abliterated", () -> resultService.saveCommunityCaption(id,
+                                        aiServiceClient.communityCaption(data, filename, requestingUserId == null ? null
+                                                : settingService.getSetting(requestingUserId, "ai_qwen_abliterated_prompt")).getCaption()));
+                            }
+                            if ("pending".equals(stages.get("gemma_caption"))) {
+                                report(task, total, processed, succeeded, failed, id, filename, "生成 Gemma 详细描述", "gemma_caption", stages, failures);
+                                stage(errors, stages, "gemma_caption", () -> resultService.saveGemmaCaption(id,
+                                        aiServiceClient.gemmaCaption(data, filename, requestingUserId == null ? null
+                                                : settingService.getSetting(requestingUserId, "ai_gemma_caption_prompt")).getCaption()));
+                            }
+                            if (translate && photo.getBaseCaptionZh() == null
+                                    && !"completed".equals(previousStages.get("translation_base"))) {
+                                String caption = photo.getBaseCaption();
+                                if (caption != null && !caption.isBlank()) {
+                                    report(task, total, processed, succeeded, failed, id, filename, "翻译基础描述", "translation_base", stages, failures);
+                                    stage(errors, stages, "translation_base", () -> resultService.saveBaseCaptionTranslation(
+                                            id, caption, aiServiceClient.translateCaption(caption)));
+                                }
+                            }
+                            if (translate && photo.getAiCaptionZh() == null) {
+                                String caption = photo.getAiCaption();
+                                if (caption != null && !caption.isBlank()) {
+                                    report(task, total, processed, succeeded, failed, id, filename, "翻译图片描述", "translation", stages, failures);
+                                    stage(errors, stages, "translation", () -> resultService.saveCaptionTranslation(
+                                            id, caption, aiServiceClient.translateCaption(caption)));
+                                } else {
+                                    stages.put("translation", "skipped");
+                                }
+                            }
+                            if (translate && "pending".equals(stages.get("translation"))) {
                                 stages.put("translation", "skipped");
                             }
+                        } catch (IndexInterrupted interruptedTask) {
+                            throw interruptedTask;
+                        } catch (IndexStopped stopped) {
+                            stages.replaceAll((stage, status) -> "running".equals(status) ? "stopped" : status);
+                            previousStages.putAll(stages);
+                            aiTaskRepository.savePhotoResult(taskId, id, "STOPPED", json(previousStages), json(errors));
+                            throw stopped;
+                        } catch (Exception exception) {
+                            stages.put("storage", "failed");
+                            errors.put("storage", error(exception));
+                            stages.put(phase, "failed");
                         }
-                    } catch (IndexInterrupted interruptedTask) {
-                        throw interruptedTask;
-                    } catch (IndexStopped stopped) {
-                        stages.replaceAll((stage, status) -> "running".equals(status) ? "stopped" : status);
-                        aiTaskRepository.savePhotoResult(taskId, id, "STOPPED", json(stages), json(errors));
-                        throw stopped;
-                    } catch (Exception exception) {
-                        stages.put("storage", "failed");
-                        errors.put("storage", error(exception));
+                    }
+                    if (shuttingDown || Thread.currentThread().isInterrupted()) throw new IndexInterrupted();
+                    previousStages.putAll(stages);
+                    stages.clear();
+                    stages.putAll(previousStages);
+                    aiTaskRepository.savePhotoResult(taskId, id, !lastPhase ? "PENDING"
+                            : errors.isEmpty() ? "COMPLETED" : "FAILED",
+                            json(stages), json(errors));
+                    phaseProcessed++;
+                    if (!lastPhase) continue;
+                    if (errors.isEmpty()) succeeded++;
+                    else {
+                        failed++;
+                        if (failures.size() < 100) failures.add(Map.of("photoId", id, "stages", errors));
+                    }
+                    processed++;
+                    if (processed % 10 == 0 || processed == total) {
+                        saveProgress(task);
+                        send(task, "已处理 " + processed + "/" + total);
                     }
                 }
-                if (shuttingDown || Thread.currentThread().isInterrupted()) throw new IndexInterrupted();
-                aiTaskRepository.savePhotoResult(taskId, id, errors.isEmpty() ? "COMPLETED" : "FAILED",
-                        json(stages), json(errors));
-                if (errors.isEmpty()) succeeded++;
-                else {
-                    failed++;
-                    if (failures.size() < 100) failures.add(Map.of("photoId", id, "stages", errors));
-                }
-                processed++;
-                task.setProgress((int) Math.min(99, processed * 100 / Math.max(1, total)));
-                if (processed % 10 == 0 || processed == total) {
-                    saveProgress(task);
-                    send(task, "已处理 " + processed + "/" + total);
-                }
+                releasePhase(activePhase);
+                activePhase = null;
+                saveProgress(task);
             }
             task.setStatus(failed == 0 ? AiTask.TaskStatus.COMPLETED : AiTask.TaskStatus.FAILED);
             task.setProgress(100);
             task.setResultJson(json(Map.of("total", processed, "planned", total, "succeeded", succeeded,
                     "failed", failed, "failures", failures, "failuresTruncated", failed > failures.size(), "stages", total == 1 ? stages : Map.of())));
+        } catch (InterruptedException interruptedTask) {
+            Thread.currentThread().interrupt();
+            interrupted = true;
         } catch (IndexInterrupted interruptedTask) {
             interrupted = true;
         } catch (IndexStopped stopped) {
@@ -530,6 +566,11 @@ public class PhotoIndexingService {
             task.setStatus(AiTask.TaskStatus.FAILED);
             task.setResultJson(json(Map.of("error", error(exception))));
         } finally {
+            try {
+                releasePhase(activePhase);
+            } finally {
+                if (locked) indexingLock.unlock();
+            }
             boolean finished = false;
             try {
                 synchronized (taskMonitor) {
@@ -537,7 +578,6 @@ public class PhotoIndexingService {
                         var current = aiTaskRepository.findById(taskId).orElseThrow();
                         if (current.getStatus() == TaskStatus.STOPPED || task.getStatus() == TaskStatus.STOPPED) {
                             task.setStatus(TaskStatus.STOPPED);
-                            task.setProgress((int) Math.min(99, processed * 100 / Math.max(1, total)));
                             task.setResultJson(json(Map.of("total", processed, "planned", total, "succeeded", succeeded,
                                     "failed", failed, "failures", failures, "failuresTruncated", failed > failures.size(), "stages", total == 1 ? stages : Map.of())));
                         }
@@ -552,6 +592,38 @@ public class PhotoIndexingService {
             if (finished) send(task, task.getStatus() == TaskStatus.COMPLETED
                     ? "AI 分析完成" : task.getStatus() == TaskStatus.STOPPED
                     ? "AI 分析已停止" : "部分 AI 分析失败，成功阶段已保存，可重试未完成阶段");
+        }
+    }
+
+    private java.util.Iterator<Long> pendingPhotos(Long taskId) {
+        return new java.util.Iterator<>() {
+            private long cursor;
+            private java.util.Iterator<Long> batch = List.<Long>of().iterator();
+
+            public boolean hasNext() {
+                if (!batch.hasNext()) {
+                    batch = aiTaskRepository.pendingPhotoIds(taskId, cursor, PageRequest.of(0, 100)).iterator();
+                }
+                return batch.hasNext();
+            }
+
+            public Long next() {
+                cursor = batch.next();
+                return cursor;
+            }
+        };
+    }
+
+    private Map<String, String> readStageMap(String value) throws JsonProcessingException {
+        return value == null ? new LinkedHashMap<>() : objectMapper.readValue(value, new TypeReference<>() {});
+    }
+
+    private void releasePhase(String phase) {
+        if (phase == null || phase.equals("storage")) return;
+        try {
+            aiServiceClient.releaseModel(phase);
+        } catch (Exception exception) {
+            log.warn("Could not release indexing model {}", phase, exception);
         }
     }
 

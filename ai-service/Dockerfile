@@ -6,14 +6,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends cmake curl ca-c
     curl -fL --retry 3 "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/tags/${LLAMA_CPP_VERSION}" \
       -o /tmp/llama.tar.gz && mkdir /src && tar -xzf /tmp/llama.tar.gz -C /src --strip-components=1
 RUN cmake -S /src -B /tmp/llama-cpu -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-      -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF && \
-    cmake --build /tmp/llama-cpu --target llama-mtmd-cli --parallel 2 && \
-    install /tmp/llama-cpu/bin/llama-mtmd-cli /usr/local/bin/llama-mtmd-cpu
+      -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON && \
+    cmake --build /tmp/llama-cpu --target llama-mtmd-cli llama-server --parallel 2 && \
+    install /tmp/llama-cpu/bin/llama-mtmd-cli /usr/local/bin/llama-mtmd-cpu && \
+    install /tmp/llama-cpu/bin/llama-server /usr/local/bin/llama-server-cpu
 RUN cmake -S /src -B /tmp/llama-cuda -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-      -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF \
+      -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON \
       -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="75;80;86;89" && \
-    cmake --build /tmp/llama-cuda --target llama-mtmd-cli --parallel 2 && \
-    install /tmp/llama-cuda/bin/llama-mtmd-cli /usr/local/bin/llama-mtmd-cuda
+    cmake --build /tmp/llama-cuda --target llama-mtmd-cli llama-server --parallel 2 && \
+    install /tmp/llama-cuda/bin/llama-mtmd-cli /usr/local/bin/llama-mtmd-cuda && \
+    install /tmp/llama-cuda/bin/llama-server /usr/local/bin/llama-server-cuda
 
 FROM ${AI_BASE_IMAGE}
 
@@ -43,7 +45,7 @@ RUN --mount=type=cache,id=aiphoto-ai-pip,target=/root/.cache/pip,sharing=locked 
     --trusted-host mirrors.aliyun.com -r requirements.txt /tmp/ort-wheel/*.whl && \
     rm -f /tmp/ort-wheel/*.whl
 
-COPY --from=llama-builder /usr/local/bin/llama-mtmd-cpu /usr/local/bin/llama-mtmd-cuda /usr/local/bin/
+COPY --from=llama-builder /usr/local/bin/llama-mtmd-cpu /usr/local/bin/llama-mtmd-cuda /usr/local/bin/llama-server-cpu /usr/local/bin/llama-server-cuda /usr/local/bin/
 COPY --from=llama-builder /src/LICENSE /usr/share/doc/llama.cpp/LICENSE
 COPY --from=llama-builder /usr/local/cuda/targets/x86_64-linux/lib/libcudart.so.12* /usr/local/lib/
 COPY --from=llama-builder /usr/local/cuda/targets/x86_64-linux/lib/libcublas.so.12* /usr/local/lib/
@@ -56,7 +58,7 @@ RUN ldconfig && llama-mtmd-cpu --help >/dev/null && \
 
 # Keep release metadata after the expensive dependency layer. Changing only the
 # application version must not invalidate downloaded and installed Python packages.
-ARG APP_VERSION=0.26.126
+ARG APP_VERSION=0.26.127
 ENV APP_VERSION=${APP_VERSION}
 LABEL com.aiphoto.managed="true" \
       com.aiphoto.storage-migration="true" \

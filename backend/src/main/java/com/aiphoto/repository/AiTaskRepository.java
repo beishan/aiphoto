@@ -48,6 +48,12 @@ public interface AiTaskRepository extends JpaRepository<AiTask, Long> {
             """, nativeQuery = true)
     List<Long> pendingPhotoIds(@Param("taskId") Long taskId, @Param("afterId") long afterId, Pageable pageable);
 
+    @Query(value = """
+            SELECT stages_json AS "stagesJson", errors_json AS "errorsJson"
+            FROM ai_task_photo_results WHERE task_id = :taskId AND photo_id = :photoId
+            """, nativeQuery = true)
+    PhotoResult pendingPhotoResult(@Param("taskId") Long taskId, @Param("photoId") Long photoId);
+
     @Transactional
     @Modifying
     @Query(value = """

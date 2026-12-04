@@ -26,13 +26,14 @@ async def lifespan(app: FastAPI):
         model_manager.max_loaded_models,
     )
     yield
+    model_manager.close()
     logger.info("Shutting down AI service")
 
 
 app = FastAPI(
     title="aiphoto AI Service",
     description="AI inference service for Chinese-CLIP, InsightFace, YOLOv8, and BLIP-2",
-    version=os.getenv("APP_VERSION", "0.26.126"),
+    version=os.getenv("APP_VERSION", "0.26.127"),
     lifespan=lifespan,
 )
 
@@ -126,6 +127,26 @@ def reload_model(model_name: str):
     """Reload one model without restarting the service."""
     try:
         return model_manager.reload(model_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class ModelPhaseRequest(BaseModel):
+    model: str
+
+
+@app.post("/ai/models/prepare", status_code=204)
+def prepare_model(request: ModelPhaseRequest):
+    try:
+        model_manager.prepare(request.model)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/ai/models/release", status_code=204)
+def release_model(request: ModelPhaseRequest):
+    try:
+        model_manager.release(request.model)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

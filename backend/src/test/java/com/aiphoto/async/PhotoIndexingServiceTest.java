@@ -54,7 +54,7 @@ class PhotoIndexingServiceTest {
         when(photos.maxPhotoId()).thenReturn(1L);
         when(photos.countPendingIndex(0, 1, false, false, false, false, false, false, false, false, true, true, true))
                 .thenReturn(1L);
-        when(tasks.pendingPhotoIds(eq(12L), eq(0L), any())).thenReturn(List.of(1L));
+        when(tasks.pendingPhotoIds(eq(12L), eq(0L), any())).thenReturn(List.of(1L, 2L));
         var task = new AiTask();
         task.setId(12L);
         task.setType(AiTask.TaskType.INDEX);
@@ -65,6 +65,7 @@ class PhotoIndexingServiceTest {
         photo.setBaseCaption("Already indexed");
         photo.setDetailedCaption("Existing Qwen original");
         when(photos.findById(1L)).thenReturn(Optional.of(photo));
+        when(photos.findById(2L)).thenReturn(Optional.of(photo));
         byte[] data = {1};
         when(storage.downloadBytes("photo.jpg")).thenReturn(data);
         var answer = new AiServiceClient.CaptionResponse();
@@ -74,11 +75,16 @@ class PhotoIndexingServiceTest {
 
         var plan = service.planPendingPhotos(List.of("qwen_caption", "qwen_abliterated", "gemma_caption"));
         assertThat(plan.total()).isEqualTo(1L);
-        service.indexPendingPhotos(12L, plan, 1L, 2L);
+        service.indexPendingPhotos(12L, plan, 2L, 2L);
 
         verify(client, times(2)).modelStatus();
-        verify(client).communityCaption(data, "photo.jpg", null);
-        verify(client).gemmaCaption(data, "photo.jpg", null);
+        var order = inOrder(client);
+        order.verify(client).prepareModel("qwen_abliterated");
+        order.verify(client, times(2)).communityCaption(data, "photo.jpg", null);
+        order.verify(client).releaseModel("qwen_abliterated");
+        order.verify(client).prepareModel("gemma_caption");
+        order.verify(client, times(2)).gemmaCaption(data, "photo.jpg", null);
+        order.verify(client).releaseModel("gemma_caption");
         verifyNoMoreInteractions(client);
         verify(writer).saveCommunityCaption(1L, "New caption");
         verify(writer).saveGemmaCaption(1L, "New caption");
@@ -322,6 +328,16 @@ class PhotoIndexingServiceTest {
         AiServiceClient client = mock(AiServiceClient.class);
         PhotoRepository photos = mock(PhotoRepository.class);
         AiTaskRepository tasks = mock(AiTaskRepository.class);
+        var saved = new java.util.HashMap<Long, AiTaskRepository.PhotoResult>();
+        when(tasks.pendingPhotoResult(anyLong(), anyLong()))
+                .thenAnswer(call -> saved.get(call.<Long>getArgument(1)));
+        doAnswer(call -> {
+            var row = mock(AiTaskRepository.PhotoResult.class);
+            when(row.getStagesJson()).thenReturn(call.getArgument(3));
+            when(row.getErrorsJson()).thenReturn(call.getArgument(4));
+            saved.put(call.getArgument(1), row);
+            return null;
+        }).when(tasks).savePhotoResult(anyLong(), anyLong(), anyString(), nullable(String.class), nullable(String.class));
         LocalStorageService storage = mock(LocalStorageService.class);
         IndexResultService writer = mock(IndexResultService.class);
         SettingService settings = mock(SettingService.class);
@@ -358,6 +374,7 @@ class PhotoIndexingServiceTest {
         verify(client, never()).caption(any(), any());
         assertThat(task.getStatus()).isEqualTo(AiTask.TaskStatus.FAILED);
         assertThat(task.getResultJson()).contains("clip", "missing weights");
+        saved.clear();
         photo.setFacesIndexed(true);
         photo.setTagsIndexed(true);
         photo.setOcrIndexed(true);

@@ -24,6 +24,14 @@ public class AiServiceClient {
 
     private final RestTemplate restTemplate;
 
+    public void prepareModel(String model) {
+        restTemplate.postForLocation(aiServiceUrl + "/ai/models/prepare", Map.of("model", model));
+    }
+
+    public void releaseModel(String model) {
+        restTemplate.postForLocation(aiServiceUrl + "/ai/models/release", Map.of("model", model));
+    }
+
     public ModelOverview modelStatus() {
         ModelOverview overview = restTemplate.getForObject(aiServiceUrl + "/models", ModelOverview.class);
         if (overview == null || overview.getModels() == null) {

@@ -36,14 +36,38 @@ class QwenCaptionModel:
             "-ngl", "20" if use_gpu else "0", "--no-mmproj-offload",
             "-c", "6144" if variant == "gemma_caption" else "4096", "-b", "256", "-t", "4", "--temp", "0.1",
         ]
-        self._run(Image.new("RGB", (224, 224), "white"), 1)
+        self.server = None
+        self.server_command = None
+        self.use_gpu = use_gpu
+        if variant == "gemma_caption":
+            from models.gemma_caption import GemmaCaptionServer
+
+            command = self.command.copy()
+            command[0] = "llama-server-cuda" if use_gpu else "llama-server-cpu"
+            command[command.index("-ngl") + 1] = "999" if use_gpu else "0"
+            self.server_command = command
+            self.server = GemmaCaptionServer(command, use_gpu)
+        else:
+            self._run(Image.new("RGB", (224, 224), "white"), 1)
+
+    def close(self):
+        if self.server is not None:
+            self.server.close()
 
     def describe(self, data: bytes, filename: str, prompt: str | None = None) -> str:
         image = decode_media(data, filename)
         image.thumbnail((896, 896))
-        caption = self._run(image, self.max_tokens, prompt)
+        if self.server_command is None:
+            caption = self._run(image, self.max_tokens, prompt)
+        else:
+            if self.server.process.poll() is not None:
+                from models.gemma_caption import GemmaCaptionServer
+
+                self.server.close()
+                self.server = GemmaCaptionServer(self.server_command, self.use_gpu)
+            caption = self.server.describe(image, prompt or PROMPT, self.max_tokens)
         if not caption:
-            raise RuntimeError("Qwen 未返回详细描述")
+            raise RuntimeError("模型未返回详细描述")
         return caption
 
     def _run(self, image: Image.Image, max_tokens: int, prompt: str | None = None) -> str:
