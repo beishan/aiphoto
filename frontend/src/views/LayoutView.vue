@@ -89,32 +89,22 @@ function closeDockPopups() {
 }
 
 // ===== Mouse tracking for Dock magnification =====
-const mouseX = ref(-1)
+const dockScales = ref<number[]>([])
 const tabBarRef = ref<HTMLElement | null>(null)
 
-function onMouseMove(e: PointerEvent) {
-  if (e.pointerType === 'touch') return
-  if (!tabBarRef.value) return
-  const rect = tabBarRef.value.getBoundingClientRect()
-  mouseX.value = e.clientX - rect.left
+function onMouseMove(event: PointerEvent) {
+  if (event.pointerType !== 'mouse' || !tabBarRef.value) return
+  const maxDistance = 120
+  dockScales.value = Array.from(tabBarRef.value.querySelectorAll<HTMLElement>('.dock-item'), item => {
+    const rect = item.getBoundingClientRect()
+    const distance = Math.abs(event.clientX - (rect.left + rect.width / 2))
+    const ratio = Math.max(0, 1 - distance / maxDistance)
+    return 1 + (dockConfig.value.maxScale - 1) * ratio
+  })
 }
 
 function onMouseLeave() {
-  mouseX.value = -1
-}
-
-function getTabScale(index: number): number {
-  if (mouseX.value < 0) return 1
-  const items = tabBarRef.value?.querySelectorAll<HTMLElement>('.dock-item')
-  if (!items || !items[index]) return 1
-  const itemRect = items[index].getBoundingClientRect()
-  const barRect = tabBarRef.value!.getBoundingClientRect()
-  const itemCenter = itemRect.left + itemRect.width / 2 - barRect.left
-  const distance = Math.abs(mouseX.value - itemCenter)
-  const maxDistance = 120
-  if (distance > maxDistance) return 1
-  const ratio = 1 - distance / maxDistance
-  return 1 + (dockConfig.value.maxScale - 1) * ratio
+  dockScales.value = []
 }
 
 // ===== User avatar menu =====
@@ -268,21 +258,14 @@ const dockStyle = computed(() => ({
   '--dock-tile-size': `calc(${dockConfig.value.iconSize}px + ${dockConfig.value.iconPadding * 2}px)`,
   '--dock-base-gap': dockConfig.value.iconGap + 'px',
   '--dock-anim-speed': dockConfig.value.animationSpeed + 's',
+  '--dock-item-count': tabs.length + 2,
 }))
 
-const animSpeed = computed(() => dockConfig.value.animationSpeed + 's')
-
 function getDockItemStyle(index: number) {
-  const scale = getTabScale(index)
-  const tileSize = dockConfig.value.iconSize + dockConfig.value.iconPadding * 2
-  const lift = (scale - 1) * tileSize * 0.72
-  const spread = (scale - 1) * tileSize / 2
+  const scale = dockScales.value[index] ?? 1
   return {
-    '--dock-item-scale': String(scale),
-    '--dock-item-lift': `${lift}px`,
-    '--dock-item-spread': `${spread}px`,
-    '--dock-item-transition': animSpeed.value,
-    zIndex: String(Math.round(scale * 100)),
+    '--dock-item-scale': scale,
+    '--dock-item-lift-ratio': (scale - 1) * 0.34,
   }
 }
 </script>
@@ -300,11 +283,7 @@ function getDockItemStyle(index: number) {
 
     <!-- Main content -->
     <main class="main-content" :class="{ 'has-tab-bar': isTabRoute, 'gallery-content': route.name === 'Gallery' }">
-      <router-view v-slot="{ Component }">
-        <transition name="slide-fade" mode="out-in">
-          <component :is="Component" />
-        </transition>
-      </router-view>
+      <router-view />
     </main>
 
     <!-- Bottom Dock (macOS-style frosted glass) -->
@@ -313,7 +292,8 @@ function getDockItemStyle(index: number) {
       ref="tabBarRef"
       class="dock"
       @pointermove="onMouseMove"
-      @mouseleave="onMouseLeave"
+      @pointerleave="onMouseLeave"
+      @pointercancel="onMouseLeave"
     >
       <RouterLink
         v-for="(tab, index) in tabs"
@@ -352,7 +332,7 @@ function getDockItemStyle(index: number) {
 
       <!-- User avatar button -->
       <div class="user-avatar-entry">
-        <el-button text ref="userAvatarRef" class="ep-control dock-item user-avatar-btn" :style="getDockItemStyle(tabs.length + 1)" @click.stop="toggleUserMenu">
+        <el-button text ref="userAvatarRef" class="ep-control dock-item user-avatar-btn" aria-label="账户" :style="getDockItemStyle(tabs.length + 1)" @click.stop="toggleUserMenu">
           <div class="avatar-circle">
             <img v-if="!hideImages && currentUser?.avatar" :src="currentUser.avatar" class="avatar-img" />
             <span v-else class="avatar-text">{{ (currentUser?.username || '?').charAt(0).toUpperCase() }}</span>
@@ -454,6 +434,12 @@ function getDockItemStyle(index: number) {
 
 /* ===== macOS-style Frosted Glass Dock ===== */
 .dock {
+  --dock-gap: var(--dock-base-gap, 10px);
+  --dock-padding-x: max(7px, calc(var(--dock-icon-padding) * .8));
+  --dock-avatar-gap: 12px;
+  --dock-available-width: calc(100vw - 22px - 2 * var(--dock-padding-x) - var(--dock-avatar-gap));
+  --dock-item-size: min(var(--dock-tile-size), calc((var(--dock-available-width) - (var(--dock-item-count) - 1) * var(--dock-gap)) / var(--dock-item-count)));
+  --dock-render-icon-size: min(var(--dock-icon-size), calc(var(--dock-item-size) - 4px));
   position: fixed;
   bottom: calc(18px + var(--safe-bottom));
   left: 50%;
@@ -462,8 +448,8 @@ function getDockItemStyle(index: number) {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  gap: var(--dock-base-gap, 10px);
-  padding: max(5px, calc(var(--dock-icon-padding) * .65)) max(7px, calc(var(--dock-icon-padding) * .8)) max(6px, calc(var(--dock-icon-padding) * .75));
+  gap: var(--dock-gap);
+  padding: max(5px, calc(var(--dock-icon-padding) * .65)) var(--dock-padding-x) max(6px, calc(var(--dock-icon-padding) * .75));
   border-radius: calc(var(--dock-tile-size) * .44);
   max-width: calc(100% - 20px);
   isolation: isolate;
@@ -515,30 +501,41 @@ function getDockItemStyle(index: number) {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: var(--dock-tile-size);
-  height: var(--dock-tile-size);
+  width: var(--dock-item-size);
+  height: var(--dock-item-size);
   padding: 0;
   flex-shrink: 0;
-  margin-inline: var(--dock-item-spread, 0px);
   color: var(--text-tertiary);
   -webkit-tap-highlight-color: transparent;
-  transform: translateY(calc(-1 * var(--dock-item-lift, 0px))) scale(var(--dock-item-scale, 1));
-  transform-origin: bottom center;
-  transition: transform var(--dock-item-transition, .16s) cubic-bezier(.2, .8, .2, 1), margin var(--dock-item-transition, .16s) cubic-bezier(.2, .8, .2, 1), color .15s ease;
-  will-change: transform;
+  touch-action: manipulation;
   text-decoration: none;
 }
 
 .dock-icon-tile,
 .dock-icon-glass,
 .dock-icon,
-.dock-icon :deep(*) {
+.dock-icon :deep(*),
+.avatar-circle {
   pointer-events: none;
 }
 
-.dock-item:active {
-  transform: scale(0.9) !important;
-  transition: transform 0.1s ease;
+@media (min-width: 601px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .dock-item {
+    --dock-item-lift: calc(var(--dock-item-size) * var(--dock-item-lift-ratio, 0));
+  }
+
+  .dock-item::before {
+    content: '';
+    position: absolute;
+    inset: calc(-1 * var(--dock-item-size) * var(--dock-item-lift-ratio, 0) * 2) 0 50%;
+  }
+
+  .dock-icon-tile,
+  .avatar-circle {
+    transform: translateY(calc(-1 * var(--dock-item-lift))) scale(var(--dock-item-scale, 1));
+    transform-origin: bottom center;
+    transition: transform var(--dock-anim-speed, .16s) cubic-bezier(.2, .8, .2, 1), filter .18s ease;
+  }
 }
 
 .dock-item.active {
@@ -548,8 +545,8 @@ function getDockItemStyle(index: number) {
 .dock-icon-tile {
   position: relative;
   display: grid;
-  width: calc(var(--dock-tile-size) - 4px);
-  height: calc(var(--dock-tile-size) - 4px);
+  width: calc(var(--dock-item-size) - 4px);
+  height: calc(var(--dock-item-size) - 4px);
   place-items: center;
   overflow: visible;
   border: 0;
@@ -568,7 +565,7 @@ function getDockItemStyle(index: number) {
   display: none;
 }
 
-.dock-icon-tile.custom{overflow:visible;border:0;border-radius:0;background:none;box-shadow:none}.dock-icon-tile.custom .dock-icon-glass,.dock-icon-tile.custom::after{display:none}.dock-icon-tile.custom .dock-icon{width:var(--dock-icon-size);height:var(--dock-icon-size);filter:none}.dock-icon-tile.minimal{border:1px solid var(--separator);overflow:hidden;background:var(--bg-card);box-shadow:0 5px 12px rgba(0,0,0,.14)}.dock-icon-tile.minimal .dock-icon-glass,.dock-icon-tile.minimal::after{display:none}.dock-icon-tile.minimal .dock-icon{color:var(--text-primary);filter:none}.trash-tile{background:none}.dock-trash-entry{position:relative;display:flex}.trash-count{position:absolute;top:-5px;right:-4px;z-index:4;display:grid;min-width:18px;height:18px;padding:0 4px;place-items:center;border:2px solid rgba(255,255,255,.9);border-radius:999px;background:var(--danger);color:#fff;font-size:9px;font-weight:800}.trash-popup{position:absolute;right:-84px;bottom:calc(100% + 22px);z-index:220;width:min(440px,calc(100vw - 24px));padding:14px;border:1px solid var(--glass-border);border-radius:20px;background:var(--glass-bg);box-shadow:0 28px 70px rgba(0,0,0,.28);backdrop-filter:blur(28px) saturate(185%)}.trash-popup::after{position:absolute;right:104px;top:100%;border:9px solid transparent;border-top-color:var(--bg-card);content:''}.trash-popup>header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--separator)}.trash-popup>header>div{display:grid;gap:3px}.trash-popup>header strong{color:var(--text-primary);font-size:14px}.trash-popup>header small{color:var(--text-secondary);font-size:10px}
+.dock-icon-tile.custom{overflow:visible;border:0;border-radius:0;background:none;box-shadow:none}.dock-icon-tile.custom .dock-icon-glass,.dock-icon-tile.custom::after{display:none}.dock-icon-tile.custom .dock-icon{width:var(--dock-render-icon-size);height:var(--dock-render-icon-size);filter:none}.dock-icon-tile.minimal{border:1px solid var(--separator);overflow:hidden;background:var(--bg-card);box-shadow:0 5px 12px rgba(0,0,0,.14)}.dock-icon-tile.minimal .dock-icon-glass,.dock-icon-tile.minimal::after{display:none}.dock-icon-tile.minimal .dock-icon{color:var(--text-primary);filter:none}.trash-tile{background:none}.dock-trash-entry{position:relative;display:flex}.trash-count{position:absolute;top:-5px;right:-4px;z-index:4;display:grid;min-width:18px;height:18px;padding:0 4px;place-items:center;border:2px solid rgba(255,255,255,.9);border-radius:999px;background:var(--danger);color:#fff;font-size:9px;font-weight:800}.trash-popup{position:absolute;right:-84px;bottom:calc(100% + 22px);z-index:220;width:min(440px,calc(100vw - 24px));padding:14px;border:1px solid var(--glass-border);border-radius:20px;background:var(--glass-bg);box-shadow:0 28px 70px rgba(0,0,0,.28);backdrop-filter:blur(28px) saturate(185%)}.trash-popup::after{position:absolute;right:104px;top:100%;border:9px solid transparent;border-top-color:var(--bg-card);content:''}.trash-popup>header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--separator)}.trash-popup>header>div{display:grid;gap:3px}.trash-popup>header strong{color:var(--text-primary);font-size:14px}.trash-popup>header small{color:var(--text-secondary);font-size:10px}
 
 .trash-popup {
   width: min(680px, calc(100vw - 32px));
@@ -591,8 +588,8 @@ function getDockItemStyle(index: number) {
   position: relative;
   z-index: 1;
   display: block;
-  width: var(--dock-icon-size);
-  height: var(--dock-icon-size);
+  width: var(--dock-render-icon-size);
+  height: var(--dock-render-icon-size);
   color: var(--text-primary);
   filter: drop-shadow(0 2px 3px rgba(14, 42, 68, .22));
 }
@@ -670,7 +667,7 @@ function getDockItemStyle(index: number) {
   display: flex;
   align-items: flex-end;
   flex-shrink: 0;
-  margin-left: 12px;
+  margin-left: var(--dock-avatar-gap);
 }
 
 .user-avatar-btn {
@@ -689,8 +686,8 @@ function getDockItemStyle(index: number) {
 }
 
 .avatar-circle {
-  width: var(--dock-icon-size);
-  height: var(--dock-icon-size);
+  width: var(--dock-render-icon-size);
+  height: var(--dock-render-icon-size);
   border-radius: 50%;
   background: linear-gradient(145deg, #5ac8fa, #007aff 58%, #5e5ce6);
   display: flex;
@@ -709,7 +706,7 @@ function getDockItemStyle(index: number) {
 
 .avatar-text {
   color: white;
-  font-size: calc(var(--dock-tile-size) * .34);
+  font-size: calc(var(--dock-item-size) * .34);
   font-weight: 700;
 }
 
@@ -726,24 +723,11 @@ function getDockItemStyle(index: number) {
 
 @media (max-width: 600px) {
   .dock {
+    --dock-gap: 3px;
+    --dock-padding-x: max(5px, calc(var(--dock-icon-padding) * .6));
+    --dock-avatar-gap: 7px;
     bottom: calc(10px + var(--safe-bottom));
-    gap: 3px;
-    padding: max(4px, calc(var(--dock-icon-padding) * .5)) max(5px, calc(var(--dock-icon-padding) * .6)) max(5px, calc(var(--dock-icon-padding) * .6));
-  }
-
-  .dock-icon,
-  .dock-icon-tile.custom .dock-icon {
-    width: min(var(--dock-icon-size), 34px, calc((100vw - 80px) / 11));
-    height: min(var(--dock-icon-size), 34px, calc((100vw - 80px) / 11));
-  }
-
-  .dock-item {
-    margin-inline: 0;
-    transform: none;
-  }
-
-  .user-avatar-entry {
-    margin-left: 7px;
+    padding: max(4px, calc(var(--dock-icon-padding) * .5)) var(--dock-padding-x) max(5px, calc(var(--dock-icon-padding) * .6));
   }
 
   .user-avatar-entry::before {
@@ -753,14 +737,8 @@ function getDockItemStyle(index: number) {
   .dock-label {
     display: none;
   }
-  .trash-popup{position:fixed;right:12px;bottom:calc(64px + var(--safe-bottom));left:12px;width:auto}.trash-popup::after{display:none}
-}
 
-@media (prefers-reduced-motion: reduce) {
-  .dock-item {
-    transform: none !important;
-    transition: none;
-  }
+  .trash-popup{position:fixed;right:12px;bottom:calc(64px + var(--safe-bottom));left:12px;width:auto}.trash-popup::after{display:none}
 }
 
 .popup-header {

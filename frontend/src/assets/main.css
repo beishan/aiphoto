@@ -396,22 +396,6 @@ button:where(:not(.el-button)) {
   }
 }
 
-/* Liquid Glass slide-fade transition for content */
-.slide-fade-enter-active {
-  transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.25s ease;
-}
-.slide-fade-leave-active {
-  transition: transform 0.2s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.15s ease;
-}
-.slide-fade-enter-from {
-  transform: translateY(12px);
-  opacity: 0;
-}
-.slide-fade-leave-to {
-  transform: translateY(-8px);
-  opacity: 0;
-}
-
 /* Element Plus dialogs, confirmations, messages and notifications */
 .el-overlay {
   background: rgba(10, 18, 30, 0.42);
