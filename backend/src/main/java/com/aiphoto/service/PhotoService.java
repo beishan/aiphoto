@@ -5,17 +5,14 @@ import com.drew.metadata.Metadata;
 import com.drew.metadata.exif.ExifIFD0Directory;
 import com.drew.metadata.exif.ExifSubIFDDirectory;
 import com.drew.metadata.exif.GpsDirectory;
-import com.aiphoto.async.PhotoIndexingService;
 import com.aiphoto.dto.PhotoDTO;
 import com.aiphoto.dto.PhotoDetailDTO;
 import com.aiphoto.dto.PersonDTO;
 import com.aiphoto.dto.TagDTO;
-import com.aiphoto.entity.AiTask;
 import com.aiphoto.entity.Photo;
 import com.aiphoto.entity.FaceCluster;
 import com.aiphoto.entity.Person;
 import com.aiphoto.entity.PhotoTag;
-import com.aiphoto.repository.AiTaskRepository;
 import com.aiphoto.repository.AlbumRepository;
 import com.aiphoto.repository.CategoryRepository;
 import com.aiphoto.repository.FaceClusterRepository;
@@ -59,8 +56,7 @@ public class PhotoService {
     private final PhotoRepository photoRepository;
     private final LocalStorageService storageService;
     private final SettingService settingService;
-    private final PhotoIndexingService photoIndexingService;
-    private final AiTaskRepository aiTaskRepository;
+    private final AutomaticPhotoIndexingService automaticIndexing;
     private final FaceClusterRepository faceClusterRepository;
     private final PersonRepository personRepository;
     private final AlbumRepository albumRepository;
@@ -117,21 +113,7 @@ public class PhotoService {
 
         photo = photoRepository.save(photo);
 
-        // Trigger AI indexing
-        AiTask aiTask = new AiTask();
-        aiTask.setType(AiTask.TaskType.INDEX);
-        aiTask.setPhotoIdsJson("[" + photo.getId() + "]");
-        aiTask = aiTaskRepository.save(aiTask);
-
-        Long indexTaskId = aiTask.getId();
-        Long indexPhotoId = photo.getId();
-        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                new org.springframework.transaction.support.TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        photoIndexingService.indexPhotos(indexTaskId, List.of(indexPhotoId));
-                    }
-                });
+        automaticIndexing.schedule(photo);
 
         return toDTO(photo);
     }

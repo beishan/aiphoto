@@ -945,6 +945,9 @@ const indexStageGroups = [
   { label: '高级与详细描述', stages: advancedIndexStages },
 ]
 const indexStagePreference = 'ai_missing_index_stages'
+const automaticIndexStagePreference = 'ai_automatic_index_stages'
+const automaticIndexStages = ref<ModelName[]>([])
+const automaticIndexStagesSaving = ref(false)
 const indexStages = ref<ModelName[]>([])
 const indexStagesReady = ref(false)
 const indexStagesLoading = ref(false)
@@ -961,6 +964,13 @@ async function loadIndexStageSettings() {
 }
 
 function restoreIndexStages(settings: Record<string, string>) {
+  automaticIndexStages.value = [...defaultIndexStages]
+  try {
+    const value: unknown = JSON.parse(settings[automaticIndexStagePreference] ?? 'null')
+    if (Array.isArray(value)) {
+      automaticIndexStages.value = [...defaultIndexStages, ...advancedIndexStages].filter(stage => value.includes(stage))
+    }
+  } catch { /* Use the standard selection if the saved value is unreadable. */ }
   const saved = settings[indexStagePreference]
   const allowed = saved == null ? advancedIndexStages.filter(stage => stage !== 'blip')
     : [...defaultIndexStages, ...advancedIndexStages]
@@ -971,6 +981,18 @@ function restoreIndexStages(settings: Record<string, string>) {
   } catch { /* Invalid stored selections are ignored. */ }
   indexStages.value = saved == null ? [...defaultIndexStages, ...stored] : stored
   indexStagesReady.value = true
+}
+
+async function saveAutomaticIndexStages() {
+  automaticIndexStagesSaving.value = true
+  try {
+    await settingStore.updateSettings({
+      [automaticIndexStagePreference]: JSON.stringify(automaticIndexStages.value),
+    })
+    message.success('自动索引配置已保存到当前账号')
+  } catch {
+    message.error('保存自动索引配置失败，请重试')
+  } finally { automaticIndexStagesSaving.value = false }
 }
 
 async function saveIndexStages(showConfirmation = true) {
@@ -1656,6 +1678,31 @@ const systemStorageFolders = computed(() => [
         </div>
 
         <section v-if="activeSection === 'ai-index'" class="content-panel" aria-label="AI 索引">
+          <div class="panel-card">
+            <div class="setting-info">
+              <span class="label-text">新照片自动索引</span>
+              <span class="label-desc">
+                设置当前账号上传或采集入库时要执行的项目。只运行已启用模型的项目，全部取消勾选可关闭自动索引。
+              </span>
+            </div>
+            <p v-if="indexStagesLoading" class="info-label">正在读取当前账号的索引配置。</p>
+            <el-button v-else-if="!indexStagesReady" link type="primary" @click="loadIndexStageSettings">
+              读取索引配置失败，重试
+            </el-button>
+            <fieldset v-for="group in indexStageGroups" :key="group.label" class="ai-index-stage-group">
+              <legend>{{ group.label }}</legend>
+              <el-checkbox-group v-model="automaticIndexStages" :aria-label="`自动索引 · ${group.label}`"
+                :disabled="!indexStagesReady || automaticIndexStagesSaving">
+                <el-checkbox v-for="stage in group.stages" :key="stage" :value="stage">
+                  {{ stage === 'insightface' ? '人脸与人物' : modelLabels[stage] }}{{ enabledIndexStages.has(stage) ? '' : '（模型未启用）' }}
+                </el-checkbox>
+              </el-checkbox-group>
+            </fieldset>
+            <div class="ai-index-actions">
+              <el-button type="primary" :loading="automaticIndexStagesSaving" :disabled="!indexStagesReady"
+                @click="saveAutomaticIndexStages">保存自动索引配置</el-button>
+            </div>
+          </div>
           <div class="panel-card">
             <div class="setting-info">
               <span class="label-text">Qwen 原版详细描述指令</span>

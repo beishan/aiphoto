@@ -70,7 +70,7 @@ class CrawlImportedStorageTest {
         var cleanup = mock(CrawlImportedCleanupService.class);
         var service = new CrawlImportItemService(assets, photos, mock(PhotoSourceRepository.class),
                 mock(CrawlStagingStorageService.class), mock(LocalStorageService.class),
-                mock(AiTaskRepository.class), mock(com.aiphoto.async.PhotoIndexingService.class),
+                mock(AutomaticPhotoIndexingService.class),
                 mock(AlbumRepository.class), mock(TagRepository.class), mock(PhotoTagRepository.class));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "importedCleanup", cleanup);
         CrawlAsset asset = imported();

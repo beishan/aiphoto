@@ -355,6 +355,7 @@ public class PhotoController {
         return ResponseEntity.ok(Map.of("taskId", task.getId(), "count", ids.size()));
     }
 
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties("automatic")
     public record IndexSelectedRequest(List<Long> ids, boolean advancedCaption, boolean detailedCaption, List<String> stages, List<String> detailedModels) {
         public IndexSelectedRequest(List<Long> ids, boolean advancedCaption, boolean detailedCaption, List<String> stages) {
             this(ids, advancedCaption, detailedCaption, stages, null);

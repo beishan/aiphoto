@@ -5,13 +5,10 @@ import com.drew.metadata.Metadata;
 import com.drew.metadata.exif.ExifIFD0Directory;
 import com.drew.metadata.exif.ExifSubIFDDirectory;
 import com.drew.metadata.exif.GpsDirectory;
-import com.aiphoto.async.PhotoIndexingService;
 import com.aiphoto.dto.PhotoDTO;
 import com.aiphoto.dto.ScanFolderDTO;
-import com.aiphoto.entity.AiTask;
 import com.aiphoto.entity.Photo;
 import com.aiphoto.entity.ScanFolder;
-import com.aiphoto.repository.AiTaskRepository;
 import com.aiphoto.repository.PhotoRepository;
 import com.aiphoto.repository.ScanFolderRepository;
 import com.aiphoto.storage.LocalStorageService;
@@ -46,8 +43,7 @@ public class FolderService {
     private final ScanFolderRepository scanFolderRepository;
     private final PhotoRepository photoRepository;
     private final LocalStorageService storageService;
-    private final AiTaskRepository aiTaskRepository;
-    private final PhotoIndexingService photoIndexingService;
+    private final AutomaticPhotoIndexingService automaticIndexing;
 
     private static final Set<String> IMAGE_EXTENSIONS = Set.of(
             ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tiff", ".tif", ".webp", ".heic", ".heif"
@@ -255,7 +251,7 @@ public class FolderService {
             photoRepository.save(photo);
 
             // Trigger AI indexing
-            triggerAiIndexing(photo.getId());
+            triggerAiIndexing(photo);
 
         } else {
             // LINK mode - just record the path
@@ -264,7 +260,7 @@ public class FolderService {
             photoRepository.save(photo);
 
             // Trigger AI indexing
-            triggerAiIndexing(photo.getId());
+            triggerAiIndexing(photo);
         }
 
         return true;
@@ -290,16 +286,11 @@ public class FolderService {
         return photo;
     }
 
-    private void triggerAiIndexing(Long photoId) {
+    private void triggerAiIndexing(Photo photo) {
         try {
-            AiTask aiTask = new AiTask();
-            aiTask.setType(AiTask.TaskType.INDEX);
-            aiTask.setPhotoIdsJson("[" + photoId + "]");
-            aiTask = aiTaskRepository.save(aiTask);
-
-            photoIndexingService.indexPhotos(aiTask.getId(), List.of(photoId));
+            automaticIndexing.schedule(photo);
         } catch (Exception e) {
-            log.warn("Failed to trigger AI indexing for photo {}: {}", photoId, e.getMessage());
+            log.warn("Failed to trigger AI indexing for photo {}", photo.getId(), e);
         }
     }
 

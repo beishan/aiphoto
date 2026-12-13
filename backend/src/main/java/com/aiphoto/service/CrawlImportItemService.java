@@ -1,14 +1,11 @@
 package com.aiphoto.service;
 
-import com.aiphoto.async.PhotoIndexingService;
-import com.aiphoto.entity.AiTask;
 import com.aiphoto.entity.CrawlAsset;
 import com.aiphoto.entity.Photo;
 import com.aiphoto.entity.PhotoSource;
 import com.aiphoto.entity.Album;
 import com.aiphoto.entity.PhotoTag;
 import com.aiphoto.entity.PhotoTagId;
-import com.aiphoto.repository.AiTaskRepository;
 import com.aiphoto.repository.CrawlAssetRepository;
 import com.aiphoto.repository.PhotoRepository;
 import com.aiphoto.repository.PhotoSourceRepository;
@@ -52,8 +49,7 @@ public class CrawlImportItemService {
     private final PhotoSourceRepository sourceRepository;
     private final CrawlStagingStorageService stagingStorage;
     private final LocalStorageService storageService;
-    private final AiTaskRepository aiTaskRepository;
-    private final PhotoIndexingService indexingService;
+    private final AutomaticPhotoIndexingService automaticIndexing;
     private final AlbumRepository albumRepository;
     private final TagRepository tagRepository;
     private final PhotoTagRepository photoTagRepository;
@@ -108,6 +104,7 @@ public class CrawlImportItemService {
         photo.setOriginalFilename(filename);
         photo.setMediaType(filename.toLowerCase().endsWith(".gif") ? Photo.MediaType.GIF : Photo.MediaType.PHOTO);
         photo.setNote(asset.getNote());
+        photo.setAiOwnerId(ownerId);
         photo = photoRepository.save(photo);
         organize(photo, ownerId, albumId, tagIds, asset.getNote());
 
@@ -122,20 +119,7 @@ public class CrawlImportItemService {
 
         cleanupAfterCommit(asset);
 
-        AiTask task = new AiTask();
-        task.setType(AiTask.TaskType.INDEX);
-        photo.setAiOwnerId(ownerId);
-        photoRepository.save(photo);
-        task.setPhotoIdsJson("[" + photo.getId() + "]");
-        task = aiTaskRepository.save(task);
-        Long taskId = task.getId();
-        Long photoId = photo.getId();
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                indexingService.indexPhotos(taskId, java.util.List.of(photoId));
-            }
-        });
+        automaticIndexing.schedule(photo);
         return new ImportOutcome(Result.SUCCESS, photo.getId());
     }
 

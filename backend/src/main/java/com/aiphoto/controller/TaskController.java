@@ -39,6 +39,7 @@ public class TaskController {
             var ids = mapper.readValue(previous.getPhotoIdsJson() == null ? "[]" : previous.getPhotoIdsJson(),
                     new com.fasterxml.jackson.core.type.TypeReference<List<Long>>() {});
             boolean legacy = previous.getRequestJson() == null;
+            boolean automatic = !legacy && mapper.readTree(previous.getRequestJson()).path("automatic").asBoolean();
             var request = legacy ? new PhotoController.IndexSelectedRequest(ids, false, false, null)
                     : mapper.readValue(previous.getRequestJson(), PhotoController.IndexSelectedRequest.class);
             if (legacy && ids.size() == 1 && previous.getResultJson() != null) {
@@ -50,7 +51,9 @@ public class TaskController {
                 }
                 if (!selected.isEmpty()) request = new PhotoController.IndexSelectedRequest(ids, false, false, selected);
             }
-            if (!ids.isEmpty() && request.stages() != null) photoIndexingService.validateSelectedStages(request.stages());
+            if (!automatic && !ids.isEmpty() && request.stages() != null) {
+                photoIndexingService.validateSelectedStages(request.stages());
+            }
             if (request.detailedModels() != null) {
                 photoIndexingService.validateDetailedModels(request.detailedModels());
                 if (!request.detailedModels().isEmpty()) photoIndexingService.validateSelectedStages(request.detailedModels());
@@ -73,15 +76,16 @@ public class TaskController {
             AiTask task = new AiTask();
             task.setType(AiTask.TaskType.INDEX);
             task.setPhotoIdsJson(mapper.writeValueAsString(ids));
-            task.setRequestJson(mapper.writeValueAsString(request));
-            task.setIndexUserId(userId);
+            task.setRequestJson(automatic ? previous.getRequestJson() : mapper.writeValueAsString(request));
+            Long indexUserId = automatic ? previous.getIndexUserId() : userId;
+            task.setIndexUserId(indexUserId);
             if (plan != null) {
                 var pending = photoIndexingService.preparePendingTask(task, plan);
                 photoIndexingService.indexPendingPhotos(pending.id(), plan, pending.count(), userId);
                 return java.util.Map.of("taskId", pending.id(), "legacy", legacy);
             }
             task = aiTaskRepository.save(task);
-            if (request.stages() != null) photoIndexingService.indexSelectedStages(task.getId(), ids, userId, request.stages());
+            if (request.stages() != null) photoIndexingService.indexSelectedStages(task.getId(), ids, indexUserId, request.stages());
             else if (request.detailedModels() != null) {
                 photoIndexingService.indexPhotosWithModels(task.getId(), ids, userId, request.advancedCaption(), request.detailedModels());
             }

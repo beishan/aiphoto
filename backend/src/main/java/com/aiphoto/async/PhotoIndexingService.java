@@ -392,7 +392,7 @@ public class PhotoIndexingService {
                     } else {
                         boolean phaseRecorded = previousStages.containsKey(phase)
                                 && !List.of("pending", "running", "stopped").contains(previousStages.get(phase));
-                        boolean translate = phase.equals("translation") && !phaseRecorded;
+                        boolean translate = phase.equals("translation") && !phaseRecorded && models.enabled(phase);
                         if (!phaseRecorded && !phase.equals("storage")) {
                             boolean indexed = switch (phase) {
                                 case "clip_large" -> photo.getLargeEmbedding() != null;
