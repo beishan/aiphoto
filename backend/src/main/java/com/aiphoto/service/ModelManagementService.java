@@ -35,6 +35,21 @@ public class ModelManagementService {
         return restTemplate.getForObject(aiServiceUrl + "/models", Map.class);
     }
 
+    public Map<String, Object> configureIdleRelease(Integer minutes) {
+        if (minutes == null || !List.of(-1, 0, 1, 5, 15, 30).contains(minutes)) {
+            throw new IllegalArgumentException("不支持的显存释放时间");
+        }
+        try (var storageLease = StorageRoots.writing(Kind.MODELS)) {
+            return restTemplate.exchange(
+                    aiServiceUrl + "/ai/models/idle-release", HttpMethod.PUT,
+                    new HttpEntity<>(Map.of("minutes", minutes)), Map.class).getBody();
+        }
+    }
+
+    public Map<String, Object> releaseGpu() {
+        return restTemplate.postForObject(aiServiceUrl + "/ai/models/release-gpu", null, Map.class);
+    }
+
     public Map<String, Object> configure(String modelName, String path, boolean enabled) {
         return configure(modelName, path, enabled, null);
     }

@@ -51,6 +51,20 @@ public class SettingController {
         return ResponseEntity.ok(modelManagementService.getStatus());
     }
 
+    public record IdleReleaseRequest(Integer minutes) {}
+
+    @PutMapping("/models/idle-release")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Map<String, Object> configureIdleRelease(@RequestBody IdleReleaseRequest request) {
+        return modelManagementService.configureIdleRelease(request.minutes());
+    }
+
+    @PostMapping("/models/release-gpu")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Map<String, Object> releaseGpu() {
+        return modelManagementService.releaseGpu();
+    }
+
     @GetMapping("/models/files")
     public ResponseEntity<List<ModelManagementService.ModelFile>> browseModels(
             @RequestParam(defaultValue = "") String directory) throws IOException {

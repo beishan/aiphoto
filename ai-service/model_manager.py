@@ -8,7 +8,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from threading import RLock
+from threading import Condition, RLock, Thread
 from time import monotonic
 from typing import Any
 from contextlib import contextmanager
@@ -24,6 +24,7 @@ from models.insightface_model import InsightFaceModel
 from models.yolo_model import YOLOModel
 
 logger = logging.getLogger(__name__)
+IDLE_MINUTES = (-1, 0, 1, 5, 15, 30)
 
 MODEL_TYPES = ("clip", "insightface", "yolo", "blip", "ocr", "translation", "blip_base", "clip_large", "qwen_caption", "qwen_abliterated", "gemma_caption")
 
@@ -37,6 +38,10 @@ class ModelManager:
         control = os.environ.get("STORAGE_CONTROL_DIRECTORY")
         self.control = Path(control) if control else self.default_root / ".aiphoto-storage"
         self.lock = RLock()
+        self.wakeup = Condition(self.lock)
+        self.worker: Thread | None = None
+        self.gpu_last_used: dict[str, float] = {}
+        self.idle_minutes = 5
         self.models: dict[str, Any | None] = {name: None for name in MODEL_TYPES}
         self.errors: dict[str, str | None] = {name: None for name in MODEL_TYPES}
         default_capacity = 3 if torch.cuda.is_available() else 1
@@ -105,6 +110,9 @@ class ModelManager:
         if self.config_file.is_file():
             try:
                 saved = json.loads(self.config_file.read_text(encoding="utf-8"))
+                minutes = saved.get("idleReleaseMinutes")
+                if type(minutes) is int and minutes in IDLE_MINUTES:
+                    self.idle_minutes = minutes
                 for name in MODEL_TYPES:
                     if isinstance(saved.get(name), dict):
                         config[name].update(saved[name])
@@ -115,7 +123,8 @@ class ModelManager:
     def _save_config(self) -> None:
         temporary = self.config_file.with_suffix(".tmp")
         temporary.write_text(
-            json.dumps(self.config, ensure_ascii=False, indent=2), encoding="utf-8"
+            json.dumps({**self.config, "idleReleaseMinutes": self.idle_minutes},
+                       ensure_ascii=False, indent=2), encoding="utf-8"
         )
         temporary.replace(self.config_file)
 
@@ -189,6 +198,9 @@ class ModelManager:
                     self.models[name] = OCRModel(str(path))
                 else:
                     self.models[name] = BLIPModel(str(path), device=device)
+                if device == "cuda" and name != "ocr":
+                    self.gpu_last_used[name] = monotonic()
+                    self.wakeup.notify()
                 self._touch(name)
             except Exception as exc:  # Keep the service available for configuration.
                 self.errors[name] = str(exc)
@@ -230,6 +242,11 @@ class ModelManager:
             try:
                 yield model
             finally:
+                if name in self.gpu_last_used:
+                    self.gpu_last_used[name] = monotonic()
+                    if name == self.phase_model:
+                        self.phase_deadline = monotonic() + 900
+                    self.wakeup.notify()
                 self._status_snapshot = self._build_status()
 
     def _make_room(self, requested_name: str) -> None:
@@ -277,12 +294,73 @@ class ModelManager:
                 self._unload(name)
             self._status_snapshot = self._build_status()
 
+    def set_idle_minutes(self, minutes: int) -> dict[str, Any]:
+        if type(minutes) is not int or minutes not in IDLE_MINUTES:
+            raise ValueError("不支持的显存释放时间")
+        with self.lock, self._configuration_writer():
+            self._refresh_root()
+            previous = self.idle_minutes
+            self.idle_minutes = minutes
+            try:
+                self._save_config()
+            except Exception:
+                self.idle_minutes = previous
+                raise
+            self.wakeup.notify()
+            return self.status()
+
+    def _release_idle(self, manual: bool = False) -> float | None:
+        """Called under the inference lock. Return seconds until the next expiry."""
+        now = monotonic()
+        deadlines = []
+        for name, last in list(self.gpu_last_used.items()):
+            deadline = now if manual else last + self.idle_minutes * 60
+            if name == self.phase_model:
+                deadline = max(deadline, self.phase_deadline)
+            if (manual or self.idle_minutes >= 0) and now >= deadline:
+                self._unload(name)
+                self._status_snapshot = self._build_status()
+            elif self.idle_minutes >= 0:
+                deadlines.append(deadline)
+        return max(0, min(deadlines) - monotonic()) if deadlines else None
+
+    def release_gpu(self) -> dict[str, Any]:
+        if not self.lock.acquire(blocking=False):
+            return {"busy": True, "released": 0, **self.status()}
+        try:
+            count = len(self.gpu_last_used)
+            self._release_idle(manual=True)
+            remaining = len(self.gpu_last_used)
+            return {"busy": bool(remaining), "released": count - remaining, **self.status()}
+        finally:
+            self.lock.release()
+
+    def start_idle_worker(self) -> None:
+        with self.lock:
+            if self.worker is None:
+                self.worker = Thread(target=self._watch_idle, name="gpu-idle", daemon=True)
+                self.worker.start()
+
+    def _watch_idle(self) -> None:
+        with self.wakeup:
+            while self.worker is not None:
+                try:
+                    self.wakeup.wait(self._release_idle())
+                except Exception:
+                    logger.exception("GPU idle cleanup failed")
+                    self.wakeup.wait(5)
+
     def close(self) -> None:
         with self.lock:
+            worker, self.worker = self.worker, None
+            self.wakeup.notify()
             for name in list(self.load_order):
                 self._unload(name)
+        if worker is not None:
+            worker.join()
 
     def _unload(self, name: str) -> None:
+        self.gpu_last_used.pop(name, None)
         model = self.models[name]
         self.models[name] = None
         if name == "gemma_caption" and model is not None:
@@ -357,5 +435,6 @@ class ModelManager:
             "root": str(self.loaded_root),
             "offline": True,
             "maxLoadedModels": self.max_loaded_models,
+            "idleReleaseMinutes": self.idle_minutes,
             "models": [self.model_status(name) for name in MODEL_TYPES],
         }

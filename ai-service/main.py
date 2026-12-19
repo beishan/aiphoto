@@ -25,15 +25,18 @@ async def lifespan(app: FastAPI):
         "Local AI model validation complete; at most %s model(s) will stay loaded",
         model_manager.max_loaded_models,
     )
-    yield
-    model_manager.close()
+    model_manager.start_idle_worker()
+    try:
+        yield
+    finally:
+        model_manager.close()
     logger.info("Shutting down AI service")
 
 
 app = FastAPI(
     title="aiphoto AI Service",
     description="AI inference service for Chinese-CLIP, InsightFace, YOLOv8, and BLIP-2",
-    version=os.getenv("APP_VERSION", "0.26.129"),
+    version=os.getenv("APP_VERSION", "0.26.130"),
     lifespan=lifespan,
 )
 
@@ -129,6 +132,23 @@ def reload_model(model_name: str):
         return model_manager.reload(model_name)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class IdleReleaseRequest(BaseModel):
+    minutes: int = Field(strict=True)
+
+
+@app.put("/ai/models/idle-release")
+def configure_idle_release(request: IdleReleaseRequest):
+    try:
+        return model_manager.set_idle_minutes(request.minutes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/ai/models/release-gpu")
+def release_gpu():
+    return model_manager.release_gpu()
 
 
 class ModelPhaseRequest(BaseModel):

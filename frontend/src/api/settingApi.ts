@@ -14,6 +14,7 @@ export interface ModelStatus {
 }
 
 export interface ModelOverview {
+  idleReleaseMinutes: number
   root: string
   offline: boolean
   models: ModelStatus[]
@@ -180,6 +181,14 @@ export const settingApi = {
   // Local model management
   getModels() {
     return http.get<ModelOverview>('/settings/models')
+  },
+
+  setIdleRelease(minutes: number) {
+    return http.put<ModelOverview>('/settings/models/idle-release', { minutes })
+  },
+
+  releaseGpu() {
+    return http.post<ModelOverview & { busy: boolean; released: number }>('/settings/models/release-gpu')
   },
 
   browseModels(directory = '') {

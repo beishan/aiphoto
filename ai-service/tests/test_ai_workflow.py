@@ -140,6 +140,58 @@ class ModelAndApiTests(unittest.TestCase):
         self.assertIsNotNone(self.manager.models["clip"])
         factory.side_effect = None
 
+    def test_gpu_expiry_counts_from_end_of_inference_and_reloads(self):
+        manager = self.manager
+        (manager.root / "gpu.pt").write_bytes(b"weights")
+        with patch.object(self.manager_module.torch.cuda, "is_available", return_value=True), \
+                patch.object(self.manager_module, "monotonic") as clock:
+            clock.return_value = 1
+            manager.idle_minutes = 5
+            manager.update("clip", "gpu.pt", True, "gpu")
+            with manager.use("clip"):
+                clock.return_value = 601
+            clock.return_value = 900
+            with manager.lock:
+                self.assertEqual(manager._release_idle(), 1)
+                clock.return_value = 901
+                manager._release_idle()
+            self.assertIsNone(manager.models["clip"])
+            self.assertTrue(manager.config["clip"]["enabled"])
+            with manager.use("clip") as model:
+                self.assertIsNotNone(model)
+            manager.prepare("clip")
+            self.assertTrue(manager.release_gpu()["busy"])
+            clock.return_value += 901
+            manager.set_idle_minutes(-1)
+            with manager.lock:
+                self.assertIsNone(manager._release_idle())
+            self.assertEqual(manager.release_gpu()["released"], 1)
+            manager.update("clip", "gpu.pt", True, "cpu")
+            self.assertEqual(manager.release_gpu()["released"], 0)
+            self.assertIsNotNone(manager.models["clip"])
+
+    def test_memory_endpoints_and_idle_worker(self):
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {"AI_MODEL_ROOT": root}), \
+                patch.object(self.manager_module.torch.cuda, "is_available", return_value=True):
+            manager = self.api.model_manager = self.manager_module.ModelManager()
+            (manager.root / "gpu.pt").write_bytes(b"weights")
+            with TestClient(self.api.app) as client:
+                url = "/ai/models/idle-release"
+                self.assertEqual(client.get("/models").json()["idleReleaseMinutes"], 5)
+                self.assertEqual(client.put(url, json={"minutes": 2}).status_code, 400)
+                manager.update("clip", "gpu.pt", True, "gpu")
+                with manager.use("clip"):
+                    self.assertTrue(client.post("/ai/models/release-gpu").json()["busy"])
+                self.assertEqual(client.post("/ai/models/release-gpu").json()["released"], 1)
+                manager.reload("clip")
+                cleared = threading.Event()
+                with patch.object(self.manager_module.torch.cuda, "empty_cache", cleared.set):
+                    self.assertEqual(client.put(url, json={"minutes": 0}).status_code, 200)
+                    self.assertTrue(cleared.wait(3))
+                self.assertIsNone(manager.models["clip"])
+                self.assertEqual(self.manager_module.ModelManager().idle_minutes, 0)
+            self.assertIsNone(manager.worker)
+
     def test_lease_prevents_reload_during_inference(self):
         finished = threading.Event()
         started = threading.Event()

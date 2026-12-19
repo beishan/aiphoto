@@ -443,6 +443,59 @@ async function deleteFolder(id: number, name: string) {
 const modelRoot = ref('/models')
 const models = ref<ModelStatus[]>([])
 const modelLoading = ref(false)
+const idleMinutes = ref<number>()
+const memoryAction = ref<'save' | 'release' | null>(null)
+const idleOptions = [
+  { value: 0, label: '立即释放' },
+  ...[1, 5, 15, 30].map(value => ({ value, label: `空闲 ${value} 分钟后` })),
+  { value: -1, label: '永不自动释放' },
+]
+
+function syncMemory(data: { idleReleaseMinutes: number; models: ModelStatus[] }) {
+  idleMinutes.value = data.idleReleaseMinutes
+  // Preserve edits to the path, device and enabled switch.
+  for (const current of [...models.value, ...configuredModels.value]) {
+    const state = data.models.find(item => item.name === current.name)
+    if (state) current.loaded = state.loaded
+  }
+}
+
+async function changeMemory(minutes?: number) {
+  memoryAction.value = minutes === undefined ? 'release' : 'save'
+  try {
+    if (minutes !== undefined) {
+      syncMemory((await settingApi.setIdleRelease(minutes)).data)
+      message.success('显存释放时间已保存')
+    } else {
+      const { data } = await settingApi.releaseGpu()
+      syncMemory(data)
+      if (data.busy) message.warning('模型正在使用中，已跳过忙碌的模型，请稍后重试')
+      else message.success(data.released ? `已卸载 ${data.released} 个 GPU 模型` : '没有可释放的 GPU 模型')
+    }
+  } catch {
+    message.error(minutes === undefined ? '显存释放失败' : '释放时间保存失败')
+  } finally {
+    memoryAction.value = null
+  }
+}
+
+watch(() => pageVisible.value && activeSection.value === 'models', (visible, _, onCleanup) => {
+  if (!visible) return
+  let pending = false
+  let stopped = false
+  async function refresh() {
+    if (pending || modelLoading.value || memoryAction.value) return
+    pending = true
+    try {
+      const { data } = await settingApi.getModels()
+      if (!stopped && !modelLoading.value && !memoryAction.value) syncMemory(data)
+    } catch { /* Retry while the panel is visible. */ }
+    finally { pending = false }
+  }
+  void refresh()
+  const timer = window.setInterval(refresh, 15000)
+  onCleanup(() => { stopped = true; window.clearInterval(timer) })
+})
 const modelViewMode = ref<'local' | 'online' | 'downloads'>('local')
 const modelDownloadProxyId = ref(0)
 const modelDownloadProxyOptions = ref<Awaited<ReturnType<typeof settingApi.getModelDownloadProxy>>['data']['options']>([])
@@ -609,6 +662,7 @@ async function loadModels() {
       settingApi.getModels().then(({ data }) => {
         if (sequence !== modelLoadSequence) return
         modelRoot.value = data.root
+        idleMinutes.value = data.idleReleaseMinutes
         models.value = data.models
         configuredModels.value = models.value.map(model => ({ ...model }))
       }).catch(() => {
@@ -1406,6 +1460,22 @@ const systemStorageFolders = computed(() => [
             <div class="model-root-info">
               <span class="label-text">模型根目录</span>
               <code class="model-root-path">{{ modelRoot }}</code>
+            </div>
+            <div v-if="idleMinutes !== undefined" class="gpu-policy">
+              <div>
+                <strong>显存自动释放</strong>
+                <p>适用于所有账户。仅卸载空闲的 GPU 模型，下次使用时自动加载。</p>
+              </div>
+              <div class="gpu-actions">
+                <el-select v-if="isCurrentUserAdmin" :model-value="idleMinutes" aria-label="显存自动释放时间"
+                  :disabled="modelLoading || !!memoryAction" :loading="memoryAction === 'save'"
+                  style="width: 160px" @change="changeMemory">
+                  <el-option v-for="option in idleOptions" :key="option.value" v-bind="option" />
+                </el-select>
+                <span v-else>{{ idleOptions.find(option => option.value === idleMinutes)?.label }}</span>
+                <el-button v-if="isCurrentUserAdmin" type="primary" plain :loading="memoryAction === 'release'"
+                  :disabled="modelLoading || !!memoryAction" @click="changeMemory()">一键释放显存</el-button>
+              </div>
             </div>
           </div>
 
@@ -2650,8 +2720,30 @@ const systemStorageFolders = computed(() => [
 /* Model cards */
 .model-root-card {
   display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 12px;
+}
+
+.gpu-policy, .gpu-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.gpu-policy {
+  width: 100%;
+  justify-content: space-between;
+  border-top: 1px solid var(--el-border-color-lighter);
+  padding-top: 14px;
+}
+
+.gpu-policy p {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .model-root-path {
