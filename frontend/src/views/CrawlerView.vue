@@ -11,6 +11,7 @@ import { useCrawlerImageVisibility } from '@/composables/useCrawlerImageVisibili
 import { crawlApi } from '@/api/crawlApi'
 import { createThumbnailQueue } from '@/utils/thumbnailQueue'
 import { crawlJobProgress } from '@/utils/crawlProgress'
+import { planTaskPurge, purgeTasks } from '@/utils/crawlPurge'
 import http from '@/api/http'
 import CrawlDiskGuardPanel from '@/components/CrawlDiskGuardPanel.vue'
 import { settingApi } from '@/api/settingApi'
@@ -1579,6 +1580,50 @@ function filterImportItems(status: string) {
   void loadImportBatch(recentImportBatch.value.id, status)
 }
 
+const purgeProgress = ref('')
+async function purgeSelectedTasks() {
+  if (purgeProgress.value || batchPrioritySaving.value || prioritySaving.value.size) return
+  const ids = planTaskPurge(paginatedJobs.value, selectedTaskIds.value)
+  const skipped = selectedTaskIds.value.length - ids.length
+  if (!ids.length) {
+    ElMessage.warning('请选择当前页中未运行且未排队的任务')
+    return
+  }
+  const hint = skipped ? `将跳过 ${skipped} 个运行中、排队中或已不在当前页的任务。` : ''
+  try {
+    await ElMessageBox.confirm(
+      `${hint}将永久删除 ${ids.length} 个任务及其链接清单和待整理文件，无法恢复。已入库的图库照片会保留。`,
+      '批量删除任务',
+      { type: 'warning', confirmButtonText: `永久删除 ${ids.length} 个任务`, cancelButtonText: '取消' },
+    )
+  } catch { return }
+
+  const updateProgress = (count: number) => { purgeProgress.value = `正在删除任务 ${count}/${ids.length}` }
+  updateProgress(0)
+  try {
+    const deleted = await purgeTasks(ids, crawlApi.purgeJob, updateProgress)
+    const retained = (job: CrawlJob) => !deleted.has(job.id)
+    jobs.value = jobs.value.filter(retained)
+    if (taskPageNameResults.value) taskPageNameResults.value = taskPageNameResults.value.filter(retained)
+    selectedTaskIds.value = selectedTaskIds.value.filter(id => !deleted.has(id))
+    if (activeJobId.value != null && deleted.has(activeJobId.value)) {
+      taskDrawerVisible.value = false
+      activeJobId.value = null
+      pages.value = []
+      assets.value = []
+    }
+    const failed = ids.length - deleted.size
+    const summary = `已删除 ${deleted.size} 个任务${skipped ? `，跳过 ${skipped} 个` : ''}`
+    if (failed) ElMessage.warning(`${summary}，${failed} 个未确认删除，请检查后重试`)
+    else ElMessage.success(summary)
+    try { await loadJobs() }
+    catch { ElMessage.warning('任务列表刷新失败，请手动刷新') }
+    taskPage.value = Math.min(taskPage.value, Math.max(1, Math.ceil(filteredJobs.value.length / taskPageSize.value)))
+  } finally {
+    purgeProgress.value = ''
+  }
+}
+
 async function purgeJob() {
   if (!activeJob.value) return
   try { await ElMessageBox.confirm('将永久删除这个采集任务、链接清单和待整理文件。已入库的图库照片不会删除。', '清理采集任务', { type: 'error' }) }
@@ -1673,7 +1718,7 @@ function startAutoRefresh() {
     if (polling) return
     polling = true
     try {
-      if (previewViewerVisible.value) return
+      if (previewViewerVisible.value || purgeProgress.value) return
       if (activeTab.value === 'review' && !taskDrawerVisible.value) {
         if (!reviewController) await loadReviewData()
       } else {
@@ -1821,7 +1866,8 @@ onUnmounted(() => {
     <CrawlWorkflowPanel :refresh-interval="autoRefreshInterval" v-else-if="activeTab === 'pages'" mode="pages" :sites="sites" :jobs="jobs" @open-job="openWorkflowJob" @changed="loadJobs" />
     <CrawlWorkflowPanel :refresh-interval="autoRefreshInterval" v-else-if="activeTab === 'collected-pages'" mode="collected-pages" :sites="sites" :jobs="jobs" @open-job="openWorkflowJob" @changed="loadJobs" />
 
-    <section v-else-if="activeTab === 'tasks'" class="surface-card task-list-panel" role="tabpanel">
+    <section v-else-if="activeTab === 'tasks'" class="surface-card task-list-panel" role="tabpanel"
+      v-loading="!!purgeProgress" :element-loading-text="purgeProgress" :inert="!!purgeProgress">
       <div class="card-heading"><div><p class="eyebrow">TASKS</p><h2>扫描与采集任务</h2><p>点击任务，查看实时进度、页面和采集结果。</p></div><el-button :icon="Refresh" circle aria-label="刷新任务" @click="refresh" /></div>
       <el-space wrap class="task-list-filters"><el-select v-model="taskKind" placeholder="任务类型"><el-option label="全部任务" value="" /><el-option label="扫描任务" value="scan" /><el-option label="采集任务" value="collect" /></el-select><el-select v-model="taskSiteId" clearable placeholder="全部网站"><el-option v-for="site in sites" :key="site.id" :value="site.id!" :label="site.name" /></el-select><el-select v-model="taskStatus" placeholder="任务状态"><el-option label="全部状态" value="" /><el-option label="等待中" value="QUEUED" /><el-option label="运行中" value="RUNNING" /><el-option label="已暂停" value="PAUSED" /><el-option label="已完成" value="COMPLETED" /><el-option label="部分成功" value="PARTIAL" /><el-option label="失败" value="FAILED" /><el-option label="已取消" value="CANCELLED" /></el-select><el-input v-model="taskPageName" class="task-page-search" clearable placeholder="搜索页面名称" :prefix-icon="Search" @keyup.enter="searchTasksByPageName" @clear="clearTaskPageNameSearch"><template #append><el-button :loading="taskPageNameLoading" @click="searchTasksByPageName">搜索</el-button></template></el-input><el-button :icon="Refresh" @click="resetTaskFilters">重置</el-button></el-space>
       <el-space wrap class="task-list-filters">
@@ -1831,6 +1877,7 @@ onUnmounted(() => {
           <el-option label="恢复默认" :value="-1" />
         </el-select>
         <el-button type="primary" :disabled="!selectedTaskIds.length || prioritySaving.size > 0" :loading="batchPrioritySaving" @click="updateSelectedTaskPriorities">批量修改优先级</el-button>
+        <el-button type="danger" plain :icon="Delete" :disabled="!selectedTaskIds.length || batchPrioritySaving || prioritySaving.size > 0 || !!purgeProgress" @click="purgeSelectedTasks">批量删除</el-button>
         <el-button :disabled="!selectedTaskIds.length || batchPrioritySaving" @click="selectedTaskIds = []">清空选择</el-button>
       </el-space>
       <el-table :data="paginatedJobs" :empty-text="taskPageNameApplied ? '没有匹配该页面名称的任务' : filteredJobs.length ? '当前筛选条件下没有任务' : '暂无任务，先从扫描页发起扫描'" @row-click="openWorkflowJob">
