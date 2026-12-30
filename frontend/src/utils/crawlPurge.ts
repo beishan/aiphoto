@@ -1,8 +1,17 @@
 import type { CrawlJob } from '@/types'
 
+export function selectTaskPage(selected: number[], page: CrawlJob[], checked: boolean) {
+  const ids = new Set(selected)
+  for (const job of page) {
+    if (checked) ids.add(job.id)
+    else ids.delete(job.id)
+  }
+  return [...ids]
+}
+
 export function planTaskPurge(page: CrawlJob[], selected: number[]) {
   const ids = new Set(selected)
-  return page.filter(job => ids.has(job.id) && !['RUNNING', 'QUEUED'].includes(job.status))
+  return page.filter(job => ids.has(job.id))
     .map(job => job.id)
 }
 

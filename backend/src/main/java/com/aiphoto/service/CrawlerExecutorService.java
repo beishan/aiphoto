@@ -266,6 +266,15 @@ public class CrawlerExecutorService {
         return failedOnly ? logRepository.findByExecutorIdAndFailedTrueOrderByIdDesc(id, pageable) : logRepository.findByExecutorIdOrderByIdDesc(id, pageable);
     }
 
+    public synchronized void awaitJobRelease(Long jobId) throws InterruptedException {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
+        while (states.values().stream().anyMatch(state -> Objects.equals(state.jobId, jobId))) {
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) throw new IllegalStateException("任务正在停止，请稍后重试删除");
+            java.util.concurrent.TimeUnit.NANOSECONDS.timedWait(this, remaining);
+        }
+    }
+
     public synchronized Session acquire(Long jobId) {
         if (states.values().stream().anyMatch(state -> Objects.equals(state.jobId, jobId))) return null;
         CrawlJob requested = jobRepository.findById(jobId).orElse(null);
@@ -630,7 +639,14 @@ public class CrawlerExecutorService {
                 persist(executor, state);
             }
         }
-        public void close() { synchronized (CrawlerExecutorService.this) { state.jobId = null; state.requestProxyIds.clear(); current.remove(); } }
+        public void close() {
+            synchronized (CrawlerExecutorService.this) {
+                state.jobId = null;
+                state.requestProxyIds.clear();
+                current.remove();
+                CrawlerExecutorService.this.notifyAll();
+            }
+        }
     }
     public static class ControlException extends IOException { public ControlException(String message, Throwable cause) { super(message, cause); } }
     public static class WaitingException extends ControlException { public WaitingException(String message) { super(message, null); } }

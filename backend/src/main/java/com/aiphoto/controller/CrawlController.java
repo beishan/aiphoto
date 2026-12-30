@@ -39,6 +39,7 @@ public class CrawlController {
     }
 
     private final CrawlService crawlService;
+    private final com.aiphoto.service.CrawlerExecutorService executors;
     private final com.aiphoto.service.CrawlAssetMediaService assetMediaService;
     private final CrawlWorker crawlWorker;
     private final CrawlImportWorker importWorker;
@@ -402,8 +403,14 @@ public class CrawlController {
 
     @DeleteMapping("/jobs/{jobId}")
     public CrawlService.PurgeResult purgeJob(
-            @PathVariable Long jobId, Authentication authentication) {
-        return crawlService.purgeJob(jobId, userId(authentication));
+            @PathVariable Long jobId, Authentication authentication) throws InterruptedException {
+        Long ownerId = userId(authentication);
+        CrawlJob job = crawlService.getJob(jobId, ownerId);
+        if (job.getStatus() == CrawlJob.Status.RUNNING || job.getStatus() == CrawlJob.Status.QUEUED) {
+            crawlService.cancel(jobId, ownerId);
+        }
+        executors.awaitJobRelease(jobId);
+        return crawlService.purgeJob(jobId, ownerId);
     }
 
     @GetMapping("/assets/{assetId}/content")
